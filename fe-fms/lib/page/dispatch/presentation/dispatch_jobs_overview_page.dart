@@ -28,8 +28,9 @@ class DispatchJobsOverviewPage extends StatelessWidget {
             child: CircularProgressIndicator(color: DispatchColors.brand),
           );
         }
-        // Route order first, then anything unordered.
-        final jobs = ctrl.jobs.toList()
+        // Open jobs only (finished ones live in History, #85): route order
+        // first, then anything unordered.
+        final jobs = ctrl.jobs.where((j) => !j.isFinished).toList()
           ..sort((a, b) => (a.routeOrder ?? 1 << 30)
               .compareTo(b.routeOrder ?? 1 << 30));
         if (jobs.isEmpty) {
@@ -60,13 +61,11 @@ class DispatchJobsOverviewPage extends StatelessWidget {
                 job: job,
                 stopNumber: job.routeOrder ?? (i + 1),
                 onTap: () {
-                  // The map only shows unfinished, geocoded jobs — say why
-                  // instead of silently staying put.
-                  final notices = Get.find<DispatchNoticeController>();
-                  if (job.isFinished) {
-                    notices.info('This job is already finished.');
-                  } else if (!ctrl.selectJob(job)) {
-                    notices.info('This job has no coordinates yet.');
+                  // The map only shows geocoded jobs — say why instead of
+                  // silently staying put.
+                  if (!ctrl.selectJob(job)) {
+                    Get.find<DispatchNoticeController>()
+                        .info('This job has no coordinates yet.');
                   } else {
                     Get.back();
                   }
