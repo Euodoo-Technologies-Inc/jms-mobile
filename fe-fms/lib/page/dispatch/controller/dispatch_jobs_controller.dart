@@ -276,11 +276,7 @@ class DispatchJobsController extends GetxController
   /// route order. Leaves [previewRoutePoints] null when there are fewer than
   /// two routable stops (nothing to connect).
   Future<void> _fetchPreviewRoute({bool animate = false}) async {
-    final stops = jobs
-        .where((j) => !j.isFinished && j.lat != null && j.lng != null)
-        .toList()
-      ..sort((a, b) => (a.routeOrder ?? 1 << 30)
-          .compareTo(b.routeOrder ?? 1 << 30));
+    final stops = _previewStops();
     if (stops.length < 2) {
       // A transient "no stops" — typically a refresh tick where coordinates
       // haven't landed yet — must NOT blank an already-drawn preview line.
@@ -310,7 +306,7 @@ class DispatchJobsController extends GetxController
     final seq = ++_previewRequestSeq;
     debugPrint('[preview] fetching OSRM for ${waypoints.length} stops');
     try {
-      final result = await _osrm.route(waypoints);
+      final result = await previewRouteFor(waypoints);
       if (seq != _previewRequestSeq || !routePreview.value) {
         debugPrint('[preview] stale/cancelled response ignored');
         return;
@@ -336,6 +332,37 @@ class DispatchJobsController extends GetxController
       // Leave the preview line absent — the job pins still frame together.
       debugPrint('[preview] OSRM fetch FAILED: $e');
     }
+  }
+
+  /// Every unfinished, geocoded job in route order.
+  List<DispatchJob> _previewStops() => jobs
+      .where((j) => !j.isFinished && j.lat != null && j.lng != null)
+      .toList()
+    ..sort((a, b) =>
+        (a.routeOrder ?? 1 << 30).compareTo(b.routeOrder ?? 1 << 30));
+
+  String? _previewFetchKey;
+  Future<DispatchRoute?>? _previewFetch;
+
+  /// The route through [waypoints], fetched once per stop set: the fetch
+  /// starts when the jobs change, so opening the preview finds it ready
+  /// instead of waiting on the router (#87). A failed or empty fetch is not
+  /// kept, so the next call retries.
+  @visibleForTesting
+  Future<DispatchRoute?> previewRouteFor(List<GeoPoint> waypoints) {
+    final key = waypoints.map((p) => '${p.lat},${p.lng}').join(';');
+    if (key == _previewFetchKey) return _previewFetch!;
+    _previewFetchKey = key;
+    return _previewFetch = () async {
+      try {
+        final route = await _osrm.route(waypoints);
+        if (route == null && _previewFetchKey == key) _previewFetchKey = null;
+        return route;
+      } catch (_) {
+        if (_previewFetchKey == key) _previewFetchKey = null;
+        rethrow;
+      }
+    }();
   }
 
   /// Clears the all-jobs preview line and its reveal animation.
@@ -448,7 +475,17 @@ class DispatchJobsController extends GetxController
     _maybeFetchEta();
     _maybeFetchRoute();
     // Keep the all-jobs preview line in sync as jobs are added / finished.
-    if (routePreview.value) _fetchPreviewRoute();
+    if (routePreview.value) {
+      _fetchPreviewRoute();
+    } else {
+      // Fetch ahead, so opening the preview draws at once (#87).
+      final stops = _previewStops();
+      if (stops.length >= 2) {
+        unawaited(previewRouteFor([
+          for (final j in stops) GeoPoint(j.lat!, j.lng!),
+        ]).then((_) {}, onError: (_) {}));
+      }
+    }
   }
 
   /// The stop the rider is currently heading to: on-the-way job if any
