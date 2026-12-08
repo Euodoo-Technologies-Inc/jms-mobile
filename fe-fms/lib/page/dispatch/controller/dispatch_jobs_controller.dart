@@ -871,6 +871,8 @@ class DispatchJobsController extends GetxController
       _patch(updated);
       await DispatchIdempotencyStore.clear(
           action: _finishAction, jobId: jobId);
+      // Renumber the remaining stops now, not at the next poll (#85).
+      unawaited(refreshToday());
       return updated;
     } on DispatchApiException catch (e) {
       if (e.isUnauthorized || e.isAccountDisabled) {

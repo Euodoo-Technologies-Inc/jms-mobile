@@ -55,6 +55,21 @@ void main() {
 
   tearDown(Get.reset);
 
+  testWidgets('job list leaves out finished jobs (#85)', (tester) async {
+    jobs.jobs.assignAll([
+      DispatchJob(id: 1, jobName: 'Meter check', routeOrder: 1),
+      DispatchJob(id: 2, jobName: 'Reconnection', routeOrder: 2),
+      _done,
+    ]);
+    await tester.pumpWidget(
+        const GetMaterialApp(home: DispatchJobsOverviewPage()));
+
+    expect(find.text('Meter check'), findsOneWidget);
+    expect(find.text('Reconnection'), findsOneWidget);
+    expect(find.text('Meter change'), findsNothing);
+    expect(find.text('STOP 3'), findsNothing);
+  });
+
   testWidgets('job list shows loaded jobs on the first frame, no spinner',
       (tester) async {
     jobs.jobs.assignAll([
