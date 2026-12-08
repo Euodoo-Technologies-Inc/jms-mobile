@@ -22,10 +22,12 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late int asks;
   late Duration answerAfter;
+  late bool accepted;
 
   setUp(() {
     asks = 0;
     answerAfter = Duration.zero;
+    accepted = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       const MethodChannel('flutter.baseflow.com/geolocator'),
@@ -33,6 +35,13 @@ void main() {
         if (call.method == 'getCurrentPosition') {
           asks++;
           await Future<void>.delayed(answerAfter);
+          if (accepted) {
+            return {
+              'latitude': 13.4,
+              'longitude': 121.2,
+              'timestamp': DateTime.now().millisecondsSinceEpoch,
+            };
+          }
           // What the plugin reports when the dialog is declined.
           throw PlatformException(code: 'LOCATION_SERVICES_DISABLED');
         }
@@ -74,6 +83,26 @@ void main() {
     }
 
     expect(asks, 1);
+  });
+
+  // Indoors the first fix after "Turn on" can take longer than the limit.
+  // The rider said yes, so the tracker goes back to work.
+  testWidgets('a fix that comes after the time limit ends the decline',
+      (tester) async {
+    final ctrl = DispatchJobsController();
+    await tester.runAsync(
+      () => ctrl.refreshRiderPosition(force: true, silent: true),
+    );
+    expect(ctrl.locationPromptDeclined.value, isTrue);
+
+    // The rider taps recenter and accepts; the fix takes 8 s.
+    accepted = true;
+    answerAfter = const Duration(seconds: 8);
+    final asked = ctrl.refreshRiderPosition(force: true);
+    await tester.pump(const Duration(seconds: 10));
+    await asked;
+
+    expect(ctrl.locationPromptDeclined.value, isFalse);
   });
 
   // Location itself is on, so the "Location is off" banner does not show;

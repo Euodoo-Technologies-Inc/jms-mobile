@@ -411,12 +411,15 @@ class DispatchJobsController extends GetxController
   /// A fresh GPS fix, or a [TimeoutException] after [limit]. The limit is
   /// ours, not the plugin's: the plugin stops listening when its own runs
   /// out, and the answer to Android's dialog comes when the rider taps, which
-  /// can be later. A decline is noted here whenever it comes.
+  /// can be later. A decline is noted here whenever it comes, and so is the
+  /// fix that ends one.
   Future<Position> freshFix(LocationAccuracy accuracy, Duration limit) {
     final ask = Geolocator.getCurrentPosition(
       locationSettings: LocationSettings(accuracy: accuracy),
     );
-    ask.then((_) {}, onError: (Object e) {
+    ask.then((_) {
+      locationPromptDeclined.value = false;
+    }, onError: (Object e) {
       if (e is LocationServiceDisabledException) {
         locationPromptDeclined.value = true;
       }
@@ -461,7 +464,6 @@ class DispatchJobsController extends GetxController
           LocationAccuracy.medium,
           const Duration(seconds: 6),
         );
-        locationPromptDeclined.value = false;
         riderPos.value = GeoPoint(fresh.latitude, fresh.longitude);
         _updateHeading(fresh);
       }
