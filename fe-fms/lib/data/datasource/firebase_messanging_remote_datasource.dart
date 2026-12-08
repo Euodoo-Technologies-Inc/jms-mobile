@@ -82,15 +82,21 @@ class FirebaseMessangingRemoteDatasource {
     if (_initialized) return;
     _initialized = true;
 
-    // 1. Request notification permission via permission_handler.
-    await Permission.notification.request();
-
-    // 2. Request FCM permission.
-    await _firebaseMessaging.requestPermission(
-      alert: true,
-      badge: true,
-      sound: true,
-    );
+    // 1–2. Ask for notification permission (permission_handler, then FCM).
+    // The four-wheels session asks too when it starts (#55), and Android
+    // refuses a second ask while one is on screen. That one's answer covers
+    // this app either way, and everything below (token, handlers, taps)
+    // must still be set up, so a refused ask is not a reason to stop.
+    try {
+      await Permission.notification.request();
+      await _firebaseMessaging.requestPermission(
+        alert: true,
+        badge: true,
+        sound: true,
+      );
+    } catch (e) {
+      debugPrint('Notification permission ask skipped: $e');
+    }
 
     // 3. Ensure local notifications plugin and channel are ready.
     await ensureLocalNotificationsReady();
