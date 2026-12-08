@@ -43,6 +43,8 @@ class DispatchJobsOverviewPage extends StatelessWidget {
             ),
           );
         }
+        final ordered = jobs.where((j) => j.routeOrder != null).length;
+        final lastOrdered = ordered == 0 ? 0 : jobs[ordered - 1].routeOrder!;
         return RefreshIndicator(
           color: DispatchColors.brand,
           onRefresh: ctrl.refreshToday,
@@ -59,7 +61,10 @@ class DispatchJobsOverviewPage extends StatelessWidget {
               final job = jobs[i];
               return _OverviewJobRow(
                 job: job,
-                stopNumber: job.routeOrder ?? (i + 1),
+                // Unordered jobs are numbered on from the last ordered
+                // stop: their position alone can repeat a route order once
+                // finished stops are hidden.
+                stopNumber: job.routeOrder ?? (lastOrdered + i - ordered + 1),
                 onTap: () {
                   // The map only shows geocoded jobs — say why instead of
                   // silently staying put.
