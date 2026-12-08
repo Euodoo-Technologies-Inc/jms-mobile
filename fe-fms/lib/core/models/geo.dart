@@ -7,14 +7,28 @@ class GeoPoint {
   const GeoPoint(this.lat, this.lng);
 }
 
-/// Where [p] sits against [line]: metres to the nearest point on it, and the
-/// share (0–1) of the line's length still ahead of that point. Flat-earth
-/// projection around [p], which is well under 1% off at city scale.
-({double offMeters, double remaining}) projectOnPolyline(
-    GeoPoint p, List<GeoPoint> line) {
-  const my = 111320.0; // metres per degree of latitude
+const _metersPerDegreeLat = 111320.0;
+
+/// Metres between [a] and [b]. Flat-earth, well under 1% off at city scale.
+double metersBetween(GeoPoint a, GeoPoint b) {
+  final dx = (b.lng - a.lng) *
+      _metersPerDegreeLat *
+      math.cos(a.lat * math.pi / 180);
+  final dy = (b.lat - a.lat) * _metersPerDegreeLat;
+  return math.sqrt(dx * dx + dy * dy);
+}
+
+/// Where [p] sits against [line]: metres to the nearest point on it, the
+/// share (0–1) of the line's length still ahead of that point, that point
+/// itself ([at]) and the index of the line point that follows it
+/// ([segment]). Flat-earth projection around [p], which is well under 1% off
+/// at city scale.
+({double offMeters, double remaining, GeoPoint at, int segment})
+    projectOnPolyline(GeoPoint p, List<GeoPoint> line) {
+  const my = _metersPerDegreeLat;
   final mx = my * math.cos(p.lat * math.pi / 180);
   var best = double.infinity, bestAlong = 0.0, total = 0.0;
+  var at = line.isEmpty ? p : line.first, segment = 1;
   for (var i = 1; i < line.length; i++) {
     final ax = (line[i - 1].lng - p.lng) * mx;
     final ay = (line[i - 1].lat - p.lat) * my;
@@ -27,10 +41,20 @@ class GeoPoint {
     if (off < best) {
       best = off;
       bestAlong = total + t * len;
+      segment = i;
+      at = GeoPoint(
+        line[i - 1].lat + t * (line[i].lat - line[i - 1].lat),
+        line[i - 1].lng + t * (line[i].lng - line[i - 1].lng),
+      );
     }
     total += len;
   }
-  return (offMeters: best, remaining: total == 0 ? 0 : 1 - bestAlong / total);
+  return (
+    offMeters: best,
+    remaining: total == 0 ? 0 : 1 - bestAlong / total,
+    at: at,
+    segment: segment,
+  );
 }
 
 /// An axis-aligned latitude/longitude rectangle. Used to frame a set of points

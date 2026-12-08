@@ -148,7 +148,7 @@ class DispatchJobsController extends GetxController
   /// GPS drift along a drawn line costs no request (#61). The current
   /// target's is also persisted for the next app start.
   /// ponytail: unbounded, fine for one rider's day of jobs.
-  final Map<int, DispatchRoute> _routes = {};
+  final Map<int, _Routed> _routes = {};
   String? _lastEtaKey;
 
   /// Signature of the stops currently used by the all-jobs preview line. Re-
@@ -558,15 +558,30 @@ class DispatchJobsController extends GetxController
       return;
     }
     final targetId = job.id;
-    // A job routed before draws its last line at once; the fetch below only
-    // runs if the rider has since left that line.
-    final known = _routes[targetId];
-    if (known != null && _lastRouteTargetId != targetId) {
-      _showRoute(targetId, known);
-    }
-    if (_onKnownRoute(targetId, rider)) {
-      debugPrint('[route] skip: rider on the drawn route for job $targetId');
-      return;
+    // A job routed before draws its last line at once — while that line is
+    // still the rider's: they are on it, or have not moved since it was
+    // fetched. Otherwise what is on screen stays until the fetch below lands.
+    final known = _knownRoute(job);
+    if (known != null) {
+      final at = projectOnPolyline(rider, known.route.points);
+      final onRoute = at.offMeters <= _onRouteMeters;
+      // Off the road network the line starts further than that from the
+      // rider however often it is fetched; ask again only once they move.
+      if (onRoute || metersBetween(rider, known.from) <= _onRouteMeters) {
+        if (_lastRouteTargetId != targetId) {
+          _showRoute(targetId, known.route);
+        } else if (onRoute && at.segment > 1 && !_routeAnim.isAnimating) {
+          // Drop the part already driven, so the line starts at the rider.
+          final ahead = [at.at, ...known.route.points.skip(at.segment)];
+          routePoints.value = ahead;
+          routeRevealCount.value = ahead.length;
+        }
+        if (onRoute) {
+          etaMeters.value = known.route.distanceMeters * at.remaining;
+        }
+        debugPrint('[route] skip: rider on the drawn route for job $targetId');
+        return;
+      }
     }
     if (_routeInFlightFor == targetId) {
       debugPrint('[route] skip: fetch for job $targetId already in flight');
@@ -577,9 +592,11 @@ class DispatchJobsController extends GetxController
 
     final seq = ++_routeRequestSeq;
     try {
-      final result =
-          await _osrm.route([rider, GeoPoint(job.lat!, job.lng!)]);
-      if (result != null) _routes[targetId] = result;
+      final to = GeoPoint(job.lat!, job.lng!);
+      final result = await _osrm.route([rider, to]);
+      if (result != null) {
+        _routes[targetId] = _Routed(result, from: rider, to: to);
+      }
       if (seq != _routeRequestSeq) {
         debugPrint('[route] stale response ignored');
         return;
@@ -598,7 +615,7 @@ class DispatchJobsController extends GetxController
         return;
       }
       _showRoute(targetId, result);
-      unawaited(_writeRouteCache(targetId, result));
+      unawaited(_writeRouteCache(targetId, _routes[targetId]!));
       debugPrint('[route] OK: ${result.points.length} pts, routePoints set, '
           'revealCount=${routeRevealCount.value}');
     } catch (e) {
@@ -628,15 +645,26 @@ class DispatchJobsController extends GetxController
     }
   }
 
+  /// The cached route to [job], unless the job has moved since it was
+  /// fetched (a corrected address): that line ends at the old spot.
+  _Routed? _knownRoute(DispatchJob job) {
+    final known = _routes[job.id];
+    if (known == null) return null;
+    if (known.to.lat != job.lat || known.to.lng != job.lng) {
+      _routes.remove(job.id);
+      return null;
+    }
+    return known;
+  }
+
   /// True when [rider] is within [_onRouteMeters] of the cached route to
-  /// [jobId]; the distance left is then read off the line instead of
-  /// fetched.
-  bool _onKnownRoute(int jobId, GeoPoint rider) {
-    final known = _routes[jobId];
+  /// [job]; the distance left is then read off the line instead of fetched.
+  bool _onKnownRoute(DispatchJob job, GeoPoint rider) {
+    final known = _knownRoute(job);
     if (known == null) return false;
-    final at = projectOnPolyline(rider, known.points);
+    final at = projectOnPolyline(rider, known.route.points);
     if (at.offMeters > _onRouteMeters) return false;
-    etaMeters.value = known.distanceMeters * at.remaining;
+    etaMeters.value = known.route.distanceMeters * at.remaining;
     return true;
   }
 
@@ -651,7 +679,7 @@ class DispatchJobsController extends GetxController
       _lastEtaKey = null;
       return;
     }
-    if (_onKnownRoute(target.id, rider)) return;
+    if (_onKnownRoute(target, rider)) return;
     final key = '${rider.lat.toStringAsFixed(4)},'
         '${rider.lng.toStringAsFixed(4)}->${target.id}';
     if (key == _lastEtaKey && etaMeters.value != null) return;
@@ -659,10 +687,11 @@ class DispatchJobsController extends GetxController
 
     final seq = ++_etaRequestSeq;
     try {
-      final result = await _osrm.route(
-        [rider, GeoPoint(target.lat!, target.lng!)],
-      );
-      if (result != null) _routes[target.id] = result;
+      final to = GeoPoint(target.lat!, target.lng!);
+      final result = await _osrm.route([rider, to]);
+      if (result != null) {
+        _routes[target.id] = _Routed(result, from: rider, to: to);
+      }
       if (seq != _etaRequestSeq) return;
       if (selectedJobId.value != null) return;
       if (_etaTarget()?.id != target.id) return;
@@ -762,21 +791,27 @@ class DispatchJobsController extends GetxController
       final raw = prefs.getString(DispatchConstants.prefRouteCache);
       if (raw == null) return;
       final m = jsonDecode(raw) as Map<String, dynamic>;
-      _routes[m['job_id'] as int] = DispatchRoute(
-        points: [
-          for (final p in m['points'] as List)
-            GeoPoint((p[0] as num).toDouble(), (p[1] as num).toDouble()),
-        ],
-        durationSeconds: m['duration'] as int,
-        distanceMeters: (m['distance'] as num).toDouble(),
+      GeoPoint point(dynamic p) =>
+          GeoPoint((p[0] as num).toDouble(), (p[1] as num).toDouble());
+      // An entry from before `from`/`to` were stored throws here and is
+      // skipped: its line cannot be checked against the rider or the job.
+      _routes[m['job_id'] as int] = _Routed(
+        DispatchRoute(
+          points: [for (final p in m['points'] as List) point(p)],
+          durationSeconds: m['duration'] as int,
+          distanceMeters: (m['distance'] as num).toDouble(),
+        ),
+        from: point(m['from']),
+        to: point(m['to']),
       );
     } catch (_) {
       // A corrupt entry just means the first route is fetched, as before.
     }
   }
 
-  Future<void> _writeRouteCache(int jobId, DispatchRoute route) async {
+  Future<void> _writeRouteCache(int jobId, _Routed routed) async {
     try {
+      final route = routed.route;
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
         DispatchConstants.prefRouteCache,
@@ -784,6 +819,8 @@ class DispatchJobsController extends GetxController
           'job_id': jobId,
           'duration': route.durationSeconds,
           'distance': route.distanceMeters,
+          'from': [routed.from.lat, routed.from.lng],
+          'to': [routed.to.lat, routed.to.lng],
           'points': [
             for (final p in route.points) [p.lat, p.lng],
           ],
@@ -1028,4 +1065,14 @@ class DispatchJobsController extends GetxController
     }
     return false;
   }
+}
+
+/// A fetched route with the two ends it was asked for: where the rider was,
+/// and where the job was. Both decide whether the line can still be used.
+class _Routed {
+  const _Routed(this.route, {required this.from, required this.to});
+
+  final DispatchRoute route;
+  final GeoPoint from;
+  final GeoPoint to;
 }

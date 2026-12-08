@@ -15,10 +15,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeOsrm extends DispatchOsrmDatasource {
   int calls = 0;
 
+  /// Where the line starts when the rider is off the road network: the
+  /// router snaps the origin to the nearest road.
+  GeoPoint? snapStart;
+
+  /// The router is unreachable.
+  bool down = false;
+
   @override
   Future<DispatchRoute?> route(List<GeoPoint> waypoints) async {
     calls++;
-    final a = waypoints.first, b = waypoints.last;
+    if (down) return null;
+    final a = snapStart ?? waypoints.first, b = waypoints.last;
     return DispatchRoute(
       points: [
         for (var i = 0; i < 20; i++)
@@ -60,8 +68,8 @@ void main() {
   });
   tearDown(Get.reset);
 
-  Future<void> start(WidgetTester tester) async {
-    osrm = _FakeOsrm();
+  Future<void> start(WidgetTester tester, {GeoPoint? snapStart}) async {
+    osrm = _FakeOsrm()..snapStart = snapStart;
     ctrl = Get.put<DispatchJobsController>(_Controller(osrm));
     ctrl.riderPos.value = fix;
     ctrl.jobs.assignAll([_job1, _job2]);
@@ -106,6 +114,61 @@ void main() {
     await tester.pumpAndSettle();
     expect(osrm.calls, 2);
     expect(ctrl.routePoints.value!.last.lng, 121.25);
+  });
+
+  testWidgets('a rider parked off the road is not re-routed on every fix',
+      (tester) async {
+    // The line starts ~90 m east of the rider, on the nearest road, so no
+    // fix from this spot is ever "on the route".
+    await start(tester, snapStart: const GeoPoint(13.40, 121.20085));
+
+    for (var tick = 0; tick < 3; tick++) {
+      await gps(tester, const GeoPoint(13.40, 121.2));
+    }
+
+    expect(osrm.calls, 1);
+  });
+
+  testWidgets('a job whose location is corrected gets a new route',
+      (tester) async {
+    await start(tester);
+
+    ctrl.jobs[0] =
+        DispatchJob(id: 1, jobName: 'A', status: 0, lat: 13.46, lng: 121.21);
+    await gps(tester, fix);
+
+    expect(osrm.calls, 2);
+    expect(ctrl.routePoints.value!.last.lat, 13.46);
+    expect(ctrl.routePoints.value!.last.lng, 121.21);
+  });
+
+  testWidgets('the drawn line shortens as the rider advances along it',
+      (tester) async {
+    await start(tester);
+
+    await gps(tester, const GeoPoint(13.425, 121.2)); // halfway up the line
+
+    expect(osrm.calls, 1);
+    expect(ctrl.routePoints.value!.first.lat, closeTo(13.425, 0.0005));
+    expect(ctrl.routePoints.value!.last.lat, 13.45);
+  });
+
+  testWidgets(
+      'a job\'s old line is not drawn for a rider who is nowhere near it',
+      (tester) async {
+    await start(tester); // job 1 routed from the depot
+    ctrl.selectJob(_job2);
+    await tester.pumpAndSettle();
+
+    // Across town, and the router is down, so no new line can replace it.
+    fix = const GeoPoint(13.30, 121.30);
+    ctrl.riderPos.value = fix;
+    osrm.down = true;
+    ctrl.selectJob(_job1);
+    await tester.pumpAndSettle();
+
+    final drawn = ctrl.routePoints.value!;
+    expect(drawn.last.lng, isNot(121.2), reason: 'job 1\'s depot line');
   });
 
   testWidgets('going back to a job redraws its last route without a request',
