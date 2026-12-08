@@ -157,6 +157,19 @@ void main() {
     expect(draft?.photoPaths, [photo1.path]);
   });
 
+  // A text field reports a tap (focus, cursor) the same way as typing. An
+  // empty draft is enough to reopen the form at the next start, with a
+  // banner saying photos and notes were restored.
+  testWidgets('tapping a field without typing saves no draft', (tester) async {
+    await pumpFinish(tester, _FakePicker());
+    await tester.tap(find.byType(TextField).first);
+    await tester.pump();
+    await tester.tap(find.byType(TextField).last);
+    await tester.pump();
+
+    expect(await DispatchFinishDraft.load(), isNull);
+  });
+
   // On its own: typing the notes afterwards would save the meter number too.
   testWidgets('a meter number typed with nothing else is in the draft',
       (tester) async {
