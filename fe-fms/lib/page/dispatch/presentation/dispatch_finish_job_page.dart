@@ -29,6 +29,11 @@ class DispatchFinishJobPage extends StatefulWidget {
   final int jobId;
   final ImagePicker? picker;
 
+  /// True while a Finish form is on the stack. Anything that pops back to
+  /// the map on its own (a tapped job push) checks it first: popUntil skips
+  /// this page's "Discard this finish?" prompt.
+  static bool isOpen = false;
+
   @override
   State<DispatchFinishJobPage> createState() => _DispatchFinishJobPageState();
 }
@@ -82,6 +87,7 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
   @override
   void initState() {
     super.initState();
+    DispatchFinishJobPage.isOpen = true;
     // Submit button reacts to meter input live (notes don't gate submit).
     _meterCtrl.addListener(_onMeterChanged);
     _restoreDraft();
@@ -132,6 +138,7 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
 
   @override
   void dispose() {
+    DispatchFinishJobPage.isOpen = false;
     _meterCtrl.removeListener(_onMeterChanged);
     _notesCtrl.dispose();
     _meterCtrl.dispose();
@@ -164,7 +171,10 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
         );
         if (x != null) await _maybeAdd(File(x.path));
       }
-      if (mounted) setState(() {});
+      // Gone while the picker was up (sign-out, session expiry): the draft
+      // was cleared on the way out and must not come back for the next rider.
+      if (!mounted) return;
+      setState(() {});
       await _saveDraft();
     } catch (e) {
       // Usually a denied camera or photos permission.

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -15,9 +16,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 /// No camera, no platform channel: hands back canned results.
 class _FakePicker extends ImagePicker {
-  _FakePicker({this.lost, this.picked});
+  _FakePicker({this.lost, this.picked, this.camera});
   final LostDataResponse? lost;
   final XFile? picked;
+
+  /// A camera that stays open until the test completes it.
+  final Completer<XFile?>? camera;
 
   @override
   Future<LostDataResponse> retrieveLostData() async =>
@@ -32,7 +36,7 @@ class _FakePicker extends ImagePicker {
     CameraDevice preferredCameraDevice = CameraDevice.rear,
     bool requestFullMetadata = true,
   }) async =>
-      picked;
+      camera != null ? camera!.future : picked;
 }
 
 class _FakeJobsController extends DispatchJobsController {
@@ -111,6 +115,27 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Discard'));
     await tester.pumpAndSettle();
+    expect(await DispatchFinishDraft.load(), isNull);
+  });
+
+  testWidgets(
+      'a photo confirmed after the page is gone leaves no draft for the next '
+      'rider', (tester) async {
+    final camera = Completer<XFile?>();
+    await pumpFinish(tester, _FakePicker(camera: camera));
+    await tester.enterText(find.byType(TextField).first, 'MTR-003');
+    await tester.tap(find.text('Camera'));
+    await tester.pump();
+    expect((await DispatchFinishDraft.load())?.meter, 'MTR-003');
+
+    // The session expires while the camera is up: the page is torn down.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump();
+    expect(await DispatchFinishDraft.load(), isNull);
+
+    camera.complete(XFile(photo1.path));
+    await tester.pumpAndSettle();
+
     expect(await DispatchFinishDraft.load(), isNull);
   });
 
