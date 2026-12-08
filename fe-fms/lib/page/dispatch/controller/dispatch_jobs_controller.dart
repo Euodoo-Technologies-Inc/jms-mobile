@@ -407,6 +407,20 @@ class DispatchJobsController extends GetxController
   /// on resume: the dialog itself pauses and resumes the app.
   bool locationPromptDeclined = false;
 
+  /// A fresh GPS fix, or a [TimeoutException] after [limit]. The limit is
+  /// ours, not the plugin's: the plugin stops listening when its own runs
+  /// out, and the answer to Android's dialog comes when the rider taps, which
+  /// can be later. A decline is noted here whenever it comes.
+  Future<Position> freshFix(LocationAccuracy accuracy, Duration limit) {
+    final ask = Geolocator.getCurrentPosition(
+      locationSettings: LocationSettings(accuracy: accuracy),
+    );
+    ask.then((_) {}, onError: (Object e) {
+      if (e is LocationServiceDisabledException) locationPromptDeclined = true;
+    });
+    return ask.timeout(limit);
+  }
+
   /// One-shot rider fix. Deliberately *not* a position-stream subscription —
   /// every emission would invalidate the map widget's ValueKey and tear down
   /// the native view, which crashes on lower-end devices.
@@ -440,18 +454,14 @@ class DispatchJobsController extends GetxController
       }
       // After a decline only the rider's own ask (recenter) tries again.
       if (!locationPromptDeclined || (force && !silent)) {
-        final fresh = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 6),
-          ),
+        final fresh = await freshFix(
+          LocationAccuracy.medium,
+          const Duration(seconds: 6),
         );
         locationPromptDeclined = false;
         riderPos.value = GeoPoint(fresh.latitude, fresh.longitude);
         _updateHeading(fresh);
       }
-    } on LocationServiceDisabledException {
-      locationPromptDeclined = true;
     } catch (_) {
       // Permission / timeout — leave whatever we already had.
     } finally {

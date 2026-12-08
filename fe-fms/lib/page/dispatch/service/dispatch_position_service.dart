@@ -112,20 +112,18 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
     // The rider said no to Android's "turn on location" dialog; a fresh fix
     // would open it again on every ping. The jobs controller owns that
     // answer and clears it when the rider asks for their position.
-    final jobs = Get.isRegistered<DispatchJobsController>()
-        ? Get.find<DispatchJobsController>()
-        : null;
-    if (jobs?.locationPromptDeclined ?? false) return;
+    // No jobs controller means no job on the way: nothing to ping for.
+    if (!Get.isRegistered<DispatchJobsController>()) return;
+    final jobs = Get.find<DispatchJobsController>();
+    if (jobs.locationPromptDeclined) return;
 
     try {
       final permission = await _ensurePermission();
       if (permission == null) return;
 
-      final position = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 8),
-        ),
+      final position = await jobs.freshFix(
+        LocationAccuracy.high,
+        const Duration(seconds: 8),
       );
       await _ds.postPosition(
         lat: position.latitude,
@@ -133,7 +131,7 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
         recordedAt: position.timestamp,
       );
     } on LocationServiceDisabledException {
-      jobs?.locationPromptDeclined = true;
+      // Noted by [DispatchJobsController.freshFix].
     } on DispatchApiException catch (e) {
       if (e.statusCode == 404) {
         // No MasterVehicle linked — stop polling for the session.
