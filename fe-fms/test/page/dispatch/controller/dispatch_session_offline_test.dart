@@ -111,6 +111,55 @@ void main() {
     expect(await DispatchQueueRepository().readAll(), hasLength(1));
   });
 
+  // The sync service comes up after the first frame (#62). Until then the
+  // queue has to work without it.
+  test('an offline Start before the sync service is up is still queued',
+      () async {
+    final ctrl = _controller(
+      (_) async => throw const SocketException('no signal'),
+    );
+    await ctrl.refreshToday();
+
+    await expectLater(
+      ctrl.startJob(7),
+      throwsA(isA<DispatchQueuedException>()),
+    );
+    expect(await DispatchQueueRepository().readAll(), hasLength(1));
+  });
+
+  test('an offline Finish before the sync service is up is still queued',
+      () async {
+    final ctrl = _controller(
+      (_) async => throw const SocketException('no signal'),
+    );
+    await ctrl.refreshToday();
+
+    await expectLater(
+      ctrl.finishJob(7, meterNumber: '1'),
+      throwsA(isA<DispatchQueuedException>()),
+    );
+    expect(await DispatchQueueRepository().readAll(), hasLength(1));
+  });
+
+  testWidgets(
+      'a session that expires before the sync service is up leaves no queue '
+      'for the next rider', (tester) async {
+    final notice = Get.put(DispatchNoticeController());
+    Get.put(AuthController());
+    final auth = Get.put<DispatchAuthController>(_SignedIn());
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    await tester.runAsync(() => DispatchQueueRepository().enqueueStart(7));
+
+    await tester.runAsync(auth.handleUnauthorized);
+    await tester.pumpAndSettle();
+
+    expect(
+      await tester.runAsync(() => DispatchQueueRepository().readAll()),
+      isEmpty,
+    );
+    notice.dismiss();
+  });
+
   testWidgets('a 401 during Finish lands on sign-in with a notice', (
     tester,
   ) async {

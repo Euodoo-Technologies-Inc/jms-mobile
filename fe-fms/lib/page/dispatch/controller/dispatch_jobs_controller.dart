@@ -17,6 +17,7 @@ import '../../../core/theme/motion.dart';
 import '../../../data/dispatch/datasource/dispatch_jobs_datasource.dart';
 import '../../../data/dispatch/datasource/dispatch_osrm_datasource.dart';
 import '../../../data/dispatch/models/dispatch_job_model.dart';
+import '../../../data/dispatch/offline/dispatch_queue_repository.dart';
 import '../service/dispatch_sync_service.dart';
 import 'dispatch_auth_controller.dart';
 
@@ -826,10 +827,13 @@ class DispatchJobsController extends GetxController
       }
       // Transient: queue for later. Keeps the idempotency key in place so
       // the sync service replays the same key.
-      if ((e.isNetwork || e.statusCode >= 500) &&
-          Get.isRegistered<DispatchSyncService>()) {
-        await Get.find<DispatchSyncService>()
-            .enqueueStart(jobId, startedAt: startedAt);
+      if (e.isNetwork || e.statusCode >= 500) {
+        // The sync service starts after the first frame (#62). Before that
+        // the action goes straight into the queue it drains once it is up.
+        final enqueue = Get.isRegistered<DispatchSyncService>()
+            ? Get.find<DispatchSyncService>().enqueueStart
+            : DispatchQueueRepository().enqueueStart;
+        await enqueue(jobId, startedAt: startedAt);
         await _showQueued(jobId, {'status': 1});
         throw DispatchQueuedException(_startAction, jobId);
       }
@@ -877,9 +881,12 @@ class DispatchJobsController extends GetxController
         await _handleTerminalAuth(e);
         rethrow;
       }
-      if ((e.isNetwork || e.statusCode >= 500) &&
-          Get.isRegistered<DispatchSyncService>()) {
-        await Get.find<DispatchSyncService>().enqueueFinish(
+      if (e.isNetwork || e.statusCode >= 500) {
+        // Same as Start: queued even before the sync service is up.
+        final enqueue = Get.isRegistered<DispatchSyncService>()
+            ? Get.find<DispatchSyncService>().enqueueFinish
+            : DispatchQueueRepository().enqueueFinish;
+        await enqueue(
           jobId,
           notes: notes,
           meterNumber: meterNumber,
