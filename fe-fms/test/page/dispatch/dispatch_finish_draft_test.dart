@@ -140,6 +140,54 @@ void main() {
     expect(await DispatchFinishDraft.load(), isNull);
   });
 
+  // The draft is the form as it stands, not as it was at the last photo:
+  // Android can kill the app at any moment it is in the background.
+  testWidgets('what is typed after the last photo is in the draft',
+      (tester) async {
+    await pumpFinish(tester, _FakePicker(picked: XFile(photo1.path)));
+    await tester.tap(find.text('Camera'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'MTR-009');
+    await tester.enterText(find.byType(TextField).last, 'Seal replaced');
+    await tester.pump();
+
+    final draft = await DispatchFinishDraft.load();
+    expect(draft?.meter, 'MTR-009');
+    expect(draft?.notes, 'Seal replaced');
+    expect(draft?.photoPaths, [photo1.path]);
+  });
+
+  testWidgets('a removed photo leaves the draft too', (tester) async {
+    await pumpFinish(tester, _FakePicker(picked: XFile(photo1.path)));
+    await tester.enterText(find.byType(TextField).first, 'MTR-010');
+    await tester.tap(find.text('Camera'));
+    await tester.pumpAndSettle();
+    expect((await DispatchFinishDraft.load())?.photoPaths, [photo1.path]);
+
+    await tester.tap(find.byTooltip('Remove photo'));
+    await tester.pump();
+
+    expect((await DispatchFinishDraft.load())?.photoPaths, isEmpty);
+  });
+
+  testWidgets('the banner says so when a saved photo could not be restored',
+      (tester) async {
+    await DispatchFinishDraft(
+      jobId: 7,
+      photoPaths: [photo1.path, '${dir.path}/purged.png'],
+      meter: 'MTR-011',
+    ).save();
+
+    await pumpFinish(tester, _FakePicker());
+
+    expect(find.text('1/5 photos'), findsOneWidget);
+    expect(
+      Get.find<DispatchNoticeController>().current.value?.message,
+      'Your notes were restored, but 1 photo was lost. Please take it again.',
+    );
+    await tester.pump(const Duration(seconds: 5)); // the notice auto-dismisses
+  });
+
   testWidgets('the map reopens the Finish page when a draft is waiting',
       (tester) async {
     final jobs = Get.put<DispatchJobsController>(_FakeJobsController());
