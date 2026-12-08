@@ -33,11 +33,6 @@ const GeoPoint _kFallbackCenter = GeoPoint(14.5995, 120.9842); // Manila
 const String _kRouteHex = DispatchColors.routeHex;
 const String _kPreviewRouteHex = DispatchColors.routePreviewHex;
 
-/// Stop number shown on a job's map marker and card — its backend route order
-/// when assigned, otherwise its 1-based position in [list].
-int _stopNumberOf(DispatchJob job, List<DispatchJob> list) =>
-    job.routeOrder ?? (list.indexWhere((j) => j.id == job.id) + 1);
-
 /// Default height of the focused job panel, as a fraction of screen height.
 /// Shared between the panel's own mid anchor and the map's initial inset so
 /// the route frames correctly on the very first focused frame.
@@ -529,7 +524,7 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
             title: j.jobName,
             subtitle: j.address,
             data: focused == null ? j.id : null,
-            label: _stopNumberOf(j, jobs).toString(),
+            label: dispatchStopNumber(j, jobs).toString(),
           ),
       ],
       onMarkerTap: (m) {
@@ -829,8 +824,7 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
                 child: _FocusedJobPanel(
                 key: ValueKey('panel_${panelJob.id}'),
                 job: panelJob,
-                stopNumber: panelJob.routeOrder ??
-                    (jobs.indexWhere((j) => j.id == panelJob.id) + 1),
+                stopNumber: dispatchStopNumber(panelJob, jobs),
                 etaMeters: _jobsCtrl.etaMeters.value,
                 starting: _starting,
                 hasOtherActive:
@@ -967,7 +961,7 @@ class _JobCarouselState extends State<_JobCarousel> {
       padEnds: true,
       itemBuilder: (context, i) {
         final job = jobs[i];
-        final stopNumber = job.routeOrder ?? (i + 1);
+        final stopNumber = dispatchStopNumber(job, jobs);
         return Padding(
           padding: const EdgeInsets.fromLTRB(6, 10, 6, 14),
           child: _DispatchJobCard(
@@ -2018,7 +2012,11 @@ Widget debugJobCarousel(List<DispatchJob> jobs, {double? etaMeters}) =>
     );
 
 @visibleForTesting
-Widget debugFocusedJobPanel(DispatchJob job, {double? etaMeters}) =>
+Widget debugFocusedJobPanel(
+  DispatchJob job, {
+  double? etaMeters,
+  ValueChanged<double>? onFracChanged,
+}) =>
     _FocusedJobPanel(
       job: job,
       stopNumber: 1,
@@ -2029,7 +2027,7 @@ Widget debugFocusedJobPanel(DispatchJob job, {double? etaMeters}) =>
       onClose: () {},
       onStart: () {},
       onFinish: () {},
-      onFracChanged: (_) {},
+      onFracChanged: onFracChanged ?? (_) {},
       onFracLive: (_) {},
       panelDragging: false.obs,
     );
