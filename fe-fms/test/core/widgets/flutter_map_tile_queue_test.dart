@@ -54,9 +54,13 @@ class _SlowNet {
   }
 }
 
-Widget _map(_SlowNet net, {GeoBounds? fit}) => MaterialApp(
+Widget _map(
+  _SlowNet net, {
+  GeoBounds? fit,
+  GeoPoint center = const GeoPoint(13.4, 121.2),
+}) => MaterialApp(
   home: FlutterMapWidget(
-    center: const GeoPoint(13.4, 121.2),
+    center: center,
     zoom: 12,
     fitBounds: fit,
     tileProvider: NetworkTileProvider(
@@ -118,6 +122,47 @@ void main() {
     await _unmount(tester);
   });
 
+  // A parent that moves the camera more often than a glide lasts (following
+  // a vehicle, a panel being dragged) replaces each glide before it lands.
+  testWidgets('glides that keep restarting still get tiles', (tester) async {
+    final net = _SlowNet();
+    await tester.pumpWidget(_map(net));
+    await tester.pump();
+    await net.drain(tester);
+    final cityTiles = net.urls.length;
+
+    for (var step = 1; step <= 6; step++) {
+      await tester.pumpWidget(
+        _map(net, center: GeoPoint(13.4 - step * 0.2, 121.2)),
+      );
+      await tester.pump(const Duration(milliseconds: 300));
+      net.serve();
+    }
+
+    expect(net.urls.length, greaterThan(cityTiles),
+        reason: 'tiles were requested although no glide ever landed');
+    await net.drain(tester);
+    await _unmount(tester);
+  });
+
+  test('closing the client fails what is still queued and closes the inner '
+      'client', () async {
+    final net = _SlowNet();
+    var innerClosed = false;
+    final client = TileQueueClient(_ClosingClient(net.client, () {
+      innerClosed = true;
+    }), slots: 1);
+    Uri tile(int n) => Uri.parse('https://tile.example/12/$n/1.png');
+    final first = client.send(http.Request('GET', tile(1)));
+    final queued = client.send(http.Request('GET', tile(2)));
+    unawaited(first.then((_) {}, onError: (_) {}));
+
+    client.close();
+
+    await expectLater(queued, throwsA(isA<http.ClientException>()));
+    expect(innerClosed, isTrue);
+  });
+
   testWidgets('a tile pruned before it started never takes a slot',
       (tester) async {
     final net = _SlowNet();
@@ -137,4 +182,19 @@ void main() {
 
     await _unmount(tester);
   });
+}
+
+/// Forwards to [_inner] and reports its own close.
+class _ClosingClient extends http.BaseClient {
+  _ClosingClient(this._inner, this._onClose);
+
+  final http.Client _inner;
+  final void Function() _onClose;
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      _inner.send(request);
+
+  @override
+  void close() => _onClose();
 }

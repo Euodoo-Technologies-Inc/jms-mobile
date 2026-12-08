@@ -27,15 +27,26 @@ NetworkTileProvider osmTileProvider({
   http.Client? httpClient,
   String? cacheDirectory,
 }) => NetworkTileProvider(
-  httpClient:
-      httpClient ??
-      TileQueueClient(
-        RetryClient(IOClient(HttpClient()..maxConnectionsPerHost = 2)),
-      ),
+  httpClient: httpClient ?? osmTileClient(),
   cachingProvider: BuiltInMapCachingProvider.getOrCreateInstance(
     cacheDirectory: cacheDirectory,
     maxCacheSize: 200 * 1024 * 1024,
     overrideFreshAge: const Duration(days: 7),
+  ),
+);
+
+/// The client [osmTileProvider] downloads with. Whoever creates one closes
+/// it: flutter_map only closes a client it made itself. The connect timeout
+/// matters with 2 connections: without one, two requests stuck connecting
+/// (a phone moving between cells) hold both for minutes and the map stays
+/// blank behind them.
+http.Client osmTileClient() => TileQueueClient(
+  RetryClient(
+    IOClient(
+      HttpClient()
+        ..maxConnectionsPerHost = 2
+        ..connectionTimeout = const Duration(seconds: 10),
+    ),
   ),
 );
 
@@ -88,8 +99,18 @@ class TileQueueClient extends http.BaseClient {
     }
   }
 
+  /// Fails whatever is still queued (it would otherwise wait forever) and
+  /// closes the client underneath.
   @override
-  void close() => _inner.close();
+  void close() {
+    for (final entry in _waiting) {
+      entry.done.completeError(
+        http.ClientException('Tile client closed', entry.request.url),
+      );
+    }
+    _waiting.clear();
+    _inner.close();
+  }
 }
 
 class _QueuedTile {
@@ -236,10 +257,19 @@ class _FlutterMapWidgetState extends State<FlutterMapWidget>
   final MapController _mapController = MapController();
   AnimationController? _camAnim;
 
+  /// The download client, when this map made its own provider; closed in
+  /// [dispose], since nothing else will.
+  http.Client? _ownClient;
+
   /// One provider for the map's lifetime, shared by both tile layers (each
   /// disposes it; harmless, the client is ours).
-  late final NetworkTileProvider _tileProvider =
-      widget.tileProvider ?? osmTileProvider();
+  late final NetworkTileProvider _tileProvider = widget.tileProvider ??
+      osmTileProvider(httpClient: _ownClient = osmTileClient());
+
+  /// A glide was replaced before it landed. Tile loads wait for the landing
+  /// ([_whenSettled]); a parent that moves the camera more often than a glide
+  /// lasts would never get one, so each replacement lets one update through.
+  bool _glideReplaced = false;
 
   /// Built once (lazily, at first build, so context is valid): a reduced-
   /// motion toggle mid-session applies after the map remounts.
@@ -255,7 +285,11 @@ class _FlutterMapWidgetState extends State<FlutterMapWidget>
   late final TileUpdateTransformer _whenSettled =
       TileUpdateTransformer.fromHandlers(
         handleData: (event, sink) {
-          if (event.wasTriggeredByTap() || _camAnim != null) return;
+          if (event.wasTriggeredByTap()) return;
+          if (_camAnim != null) {
+            if (!_glideReplaced) return;
+            _glideReplaced = false;
+          }
           sink.add(event);
         },
       );
@@ -358,6 +392,7 @@ class _FlutterMapWidgetState extends State<FlutterMapWidget>
   /// flutter_map's MapController.move() is instant. Tween it ourselves so the
   /// camera glides between overview/focused selections instead of teleporting.
   void _animateTo(double lat, double lng, double zoom) {
+    if (_camAnim != null) _glideReplaced = true;
     _camAnim?.dispose();
     final cam = _mapController.camera;
     final startLat = cam.center.latitude;
@@ -398,6 +433,7 @@ class _FlutterMapWidgetState extends State<FlutterMapWidget>
   void dispose() {
     _camAnim?.dispose();
     _camAnim = null;
+    _ownClient?.close();
     super.dispose();
   }
 
