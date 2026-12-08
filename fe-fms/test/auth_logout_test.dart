@@ -6,6 +6,7 @@ import 'package:fms/core/services/session_service.dart';
 import 'package:fms/core/storage/secure_storage.dart';
 import 'package:fms/page/auth/controller/auth_controller.dart';
 import 'package:fms/page/auth/presentation/login_chooser_page.dart';
+import 'package:fms/page/dispatch/controller/dispatch_auth_controller.dart';
 import 'package:fms/page/dispatch/service/dispatch_notice_service.dart';
 import 'package:fms/page/profile/controller/profile_controller.dart';
 import 'package:get/get.dart';
@@ -21,6 +22,11 @@ class _FakeAuth extends AuthController {
 
   @override
   Future<void> logout({String? notice}) async => notices.add(notice);
+}
+
+class _FourWheels extends DispatchAuthController {
+  @override
+  Future<void> checkSession() async => isAuthenticated.value = true;
 }
 
 void main() {
@@ -56,6 +62,27 @@ void main() {
 
     notice.dismiss();
   });
+
+  // One device token serves both sessions; the server forgets the 2W
+  // user's copy at logout either way.
+  for (final fourWheelsSignedIn in [true, false]) {
+    testWidgets(
+        '2W logout ${fourWheelsSignedIn ? 'keeps the push token while a 4W session is signed in' : 'alone deletes the push token'}',
+        (tester) async {
+      final notice = Get.put(DispatchNoticeController());
+      final auth = Get.put(AuthController());
+      var deleted = 0;
+      auth.deleteFcmToken = () async => deleted++;
+      if (fourWheelsSignedIn) Get.put<DispatchAuthController>(_FourWheels());
+
+      await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+      await tester.runAsync(auth.logout);
+      await tester.pumpAndSettle();
+
+      expect(deleted, fourWheelsSignedIn ? 0 : 1);
+      notice.dismiss();
+    });
+  }
 
   testWidgets('Profile logout goes through AuthController.logout', (
     tester,
