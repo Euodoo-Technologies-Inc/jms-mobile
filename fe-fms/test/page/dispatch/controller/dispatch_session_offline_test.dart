@@ -1,4 +1,5 @@
 // 4W session expiry, offline pending state and the raw-JSON job cache (#29).
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -109,6 +110,45 @@ void main() {
       throwsA(isA<DispatchQueuedException>()),
     );
     expect(await DispatchQueueRepository().readAll(), hasLength(1));
+  });
+
+  // A finish is followed by a list refresh (#85). On a slow connection that
+  // list can land after the rider has already started the next job.
+  test('a list fetched before a Start does not undo that Start', () async {
+    Map<String, dynamic> job(int? status) => {..._job, 'status': status};
+    final staleList = Completer<void>();
+    var gets = 0;
+    final server = MockClient((req) async {
+      if (req.method != 'GET') {
+        return http.Response(jsonEncode({'data': job(1)}), 200);
+      }
+      gets++;
+      if (gets == 2) await staleList.future; // sent before the Start, slow
+      return http.Response(
+        jsonEncode({
+          'data': {
+            'jobs': [job(gets == 2 ? null : (gets == 1 ? null : 1))],
+          },
+        }),
+        200,
+      );
+    });
+    final ctrl = DispatchJobsController(
+      datasource: DispatchJobsDatasource(
+        client: DispatchApiClient(httpClient: server),
+      ),
+    );
+    await ctrl.refreshToday();
+    expect(ctrl.jobs.single.isOnTheWay, isFalse);
+
+    final slowRefresh = ctrl.refreshToday();
+    await ctrl.startJob(7);
+    expect(ctrl.jobs.single.isOnTheWay, isTrue);
+
+    staleList.complete();
+    await slowRefresh;
+
+    expect(ctrl.jobs.single.isOnTheWay, isTrue);
   });
 
   // The sync service comes up after the first frame (#62). Until then the

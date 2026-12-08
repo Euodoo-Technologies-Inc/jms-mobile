@@ -351,7 +351,7 @@ class DispatchJobsController extends GetxController
   /// kept, so the next call retries.
   @visibleForTesting
   Future<DispatchRoute?> previewRouteFor(List<GeoPoint> waypoints) {
-    final key = waypoints.map((p) => '${p.lat},${p.lng}').join(';');
+    final key = _stopsKey(waypoints);
     if (key == _previewFetchKey) return _previewFetch!;
     _previewFetchKey = key;
     return _previewFetch = () async {
@@ -479,15 +479,30 @@ class DispatchJobsController extends GetxController
     if (routePreview.value) {
       _fetchPreviewRoute();
     } else {
-      // Fetch ahead, so opening the preview draws at once (#87).
-      final stops = _previewStops();
-      if (stops.length >= 2) {
-        unawaited(previewRouteFor([
-          for (final j in stops) GeoPoint(j.lat!, j.lng!),
-        ]).then((_) {}, onError: (_) {}));
-      }
+      prefetchPreview();
     }
   }
+
+  String? _prefetchedKey;
+
+  /// Fetches the preview route ahead, so opening the preview draws at once
+  /// (#87). Once per stop set, whatever the outcome: this runs on every jobs
+  /// change (each 30 s poll, each job tap), and retrying a failed fetch here
+  /// would call a router that is down over and over with the preview closed.
+  /// Opening the preview still retries.
+  @visibleForTesting
+  void prefetchPreview() {
+    final stops = _previewStops();
+    if (stops.length < 2) return;
+    final waypoints = [for (final j in stops) GeoPoint(j.lat!, j.lng!)];
+    final key = _stopsKey(waypoints);
+    if (key == _prefetchedKey) return;
+    _prefetchedKey = key;
+    unawaited(previewRouteFor(waypoints).then((_) {}, onError: (_) {}));
+  }
+
+  static String _stopsKey(List<GeoPoint> waypoints) =>
+      waypoints.map((p) => '${p.lat},${p.lng}').join(';');
 
   /// The stop the rider is currently heading to: on-the-way job if any
   /// (accepts are sequential, so at most one), else the first non-reschedule
@@ -794,7 +809,15 @@ class DispatchJobsController extends GetxController
     isLoading.value = true;
     error.value = null;
     try {
-      _todayJson = [...await _ds.jobsTodayJson()];
+      final patchesBefore = _patches;
+      var fetched = await _ds.jobsTodayJson();
+      if (patchesBefore != _patches) {
+        // A job changed here (a Start, a Finish) while this list was on its
+        // way: the list is the older of the two and would undo it. Once
+        // more; the 30 s poll covers a second collision.
+        fetched = await _ds.jobsTodayJson();
+      }
+      _todayJson = [...fetched];
       jobs.assignAll(_todayJson.map(DispatchJob.fromJson));
       isStale.value = false;
       lastFetchedAt.value = DateTime.now();
@@ -959,7 +982,12 @@ class DispatchJobsController extends GetxController
     await _writeCache();
   }
 
+  /// Counts single-job updates, so [refreshToday] can tell that a list it
+  /// asked for earlier is older than what is on screen.
+  int _patches = 0;
+
   void _patch(DispatchJob fresh) {
+    _patches++;
     final idx = jobs.indexWhere((j) => j.id == fresh.id);
     if (idx >= 0) {
       jobs[idx] = fresh;
