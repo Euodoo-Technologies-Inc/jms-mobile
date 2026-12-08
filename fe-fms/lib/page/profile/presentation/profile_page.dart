@@ -10,8 +10,8 @@ import '../controller/profile_controller.dart';
 import '../widget/change_password_dialog.dart';
 
 const String _kAppName = 'JMS';
-const String _kAppVersion = '2.0';
-const String _kAppBuild = '36';
+const String _kAppVersion = '2.1';
+const String _kAppBuild = '37';
 
 /// User profile for the two-wheels (legacy E-FMS) surface.
 ///
