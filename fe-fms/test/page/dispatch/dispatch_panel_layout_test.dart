@@ -60,7 +60,8 @@ Future<void> _pumpPanel(WidgetTester tester,
     double? etaMeters,
     double textScale = 1,
     Size screen = const Size(360, 780),
-    bool fresh = true]) async {
+    bool fresh = true,
+    ValueChanged<double>? onFracChanged]) async {
   tester.view.physicalSize = screen;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
@@ -76,7 +77,11 @@ Future<void> _pumpPanel(WidgetTester tester,
     home: Scaffold(
       body: Align(
         alignment: Alignment.bottomCenter,
-        child: debugFocusedJobPanel(job ?? _ormecoJob(), etaMeters: etaMeters),
+        child: debugFocusedJobPanel(
+          job ?? _ormecoJob(),
+          etaMeters: etaMeters,
+          onFracChanged: onFracChanged,
+        ),
       ),
     ),
   ));
@@ -149,6 +154,26 @@ void main() {
 
     expect(tester.getRect(find.byType(AnimatedContainer)).height,
         greaterThan(before));
+  });
+
+  // The map frames the route above the height the panel reports. A fresh
+  // copy of the job arrives with every 30 s poll.
+  testWidgets('a panel the rider dragged down still reports its own height '
+      'when the job under it is refreshed', (tester) async {
+    double? reported;
+    void report(double f) => reported = f;
+    await _pumpPanel(tester, _ormecoJob(), null, 1, const Size(360, 780), true,
+        report);
+    final peek = (await _dragToPeek(tester)).height / 780;
+    expect(reported, closeTo(peek, 0.001));
+
+    await _pumpPanel(tester, _ormecoJob(), null, 1, const Size(360, 780),
+        false, report);
+
+    expect(tester.getRect(find.byType(AnimatedContainer)).height / 780,
+        closeTo(peek, 0.001),
+        reason: 'the rider\'s size is kept');
+    expect(reported, closeTo(peek, 0.001));
   });
 
   testWidgets('the content scrolls when even the summary does not fit',

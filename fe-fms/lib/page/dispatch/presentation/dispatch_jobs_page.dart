@@ -1414,8 +1414,10 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
         _frac = target;
       }
     });
-    widget.onFracChanged(target);
-    widget.onFracLive(target);
+    // What the panel is, not what would fit: the map frames the route above
+    // this height, and a rider who dragged the panel has kept theirs.
+    widget.onFracChanged(_frac);
+    widget.onFracLive(_frac);
   }
 
   /// An ORMECO section expanded or collapsed: once its animation is done,
