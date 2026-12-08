@@ -12,6 +12,7 @@ import '../../../core/dispatch/dispatch_finish_draft.dart';
 import '../../../core/dispatch/dispatch_idempotency.dart';
 import '../../../data/dispatch/datasource/dispatch_auth_datasource.dart';
 import '../../../data/dispatch/models/dispatch_rider_model.dart';
+import '../../../data/dispatch/offline/dispatch_queue_repository.dart';
 import '../../../main.dart' show RootGate;
 import '../service/dispatch_notice_service.dart';
 import '../service/dispatch_sync_service.dart';
@@ -257,8 +258,13 @@ class DispatchAuthController extends GetxController {
     await prefs.remove(DispatchConstants.prefCompany);
     await DispatchIdempotencyStore.wipe();
     await DispatchFinishDraft.clear();
+    // The queue is wiped whether or not the sync service is up yet (it
+    // starts after the first frame, #62): what is left would replay under
+    // the next rider's token.
     if (Get.isRegistered<DispatchSyncService>()) {
       await Get.find<DispatchSyncService>().wipe();
+    } else {
+      await DispatchQueueRepository().wipe();
     }
     rider.value = null;
     company.value = null;

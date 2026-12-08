@@ -1,16 +1,21 @@
+import 'package:flutter/foundation.dart';
+
 /// Endpoints, SharedPreferences keys, and tunables for the dispatch surface.
 ///
 /// Kept fully separate from [Variables] (legacy `/myapi/*`) — the dispatch
 /// API uses a different base path, auth scheme, and envelope shape.
 class DispatchConstants {
   /// Base URL for the dispatch API. Override with
-  /// `--dart-define=DISPATCH_BASE_URL=…`. Default points to the local Laravel
-  /// server on the dev machine's LAN IP (port 8000) — reachable from a
-  /// physical Android device on the same Wi-Fi, same host as the legacy
-  /// `/myapi/*` routes. For the Android emulator, override with 10.0.2.2.
+  /// `--dart-define=DISPATCH_BASE_URL=…`. A release build defaults to
+  /// production, so an APK built without the define can never ship pointing
+  /// at a dev machine. Debug and profile builds default to the local Laravel
+  /// server on the dev machine's LAN IP (port 8000), same host as the legacy
+  /// `/myapi/*` routes; for the Android emulator, override with 10.0.2.2.
   static const String baseUrl = String.fromEnvironment(
     'DISPATCH_BASE_URL',
-    defaultValue: 'http://172.31.55.206:8000/api/dispatch',
+    defaultValue: kReleaseMode
+        ? 'https://jms.euodoo.com.ph/api/dispatch'
+        : 'http://172.31.55.206:8000/api/dispatch',
   );
 
   // Auth

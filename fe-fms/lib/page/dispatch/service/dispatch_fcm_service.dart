@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer';
 
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:get/get.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -10,6 +11,7 @@ import '../../../core/dispatch/dispatch_constants.dart';
 import '../../../data/dispatch/datasource/dispatch_auth_datasource.dart';
 import '../controller/dispatch_auth_controller.dart';
 import '../controller/dispatch_jobs_controller.dart';
+import '../presentation/dispatch_finish_job_page.dart';
 import 'dispatch_notice_service.dart';
 import 'dispatch_sync_service.dart';
 
@@ -70,17 +72,24 @@ class DispatchFcmService extends GetxService {
       if (parsed != null) {
         // Best-effort detail refresh; ignore failures.
         ctrl.fetchDetail(parsed).catchError((_) => null);
-        if (opened) refresh.then((_) => _openJob(ctrl, parsed));
+        if (opened) refresh.then((_) => openJob(ctrl, parsed));
       }
     }
   }
 
   /// Brings the map to the front and focuses [jobId], or says why it can't.
-  void _openJob(DispatchJobsController ctrl, int jobId) {
+  @visibleForTesting
+  void openJob(DispatchJobsController ctrl, int jobId) {
     final job = ctrl.jobs.firstWhereOrNull((j) => j.id == jobId);
     final notices = Get.find<DispatchNoticeController>();
     if (job == null || job.isFinished) {
       notices.info('That job is no longer on your list for today.');
+      return;
+    }
+    // A Finish form outranks the tap: popping to the map would skip its
+    // discard prompt and drop the photos, meter number and notes.
+    if (DispatchFinishJobPage.isOpen) {
+      notices.info('Job list updated. Finish or close this form to open it.');
       return;
     }
     // The map is the dispatch session's root route.

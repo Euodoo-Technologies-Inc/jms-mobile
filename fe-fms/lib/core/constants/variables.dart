@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart';
+
 /// Global variables and constants used throughout the application.
 ///
 /// This class contains API endpoints, shared preferences keys, and other constant values.
@@ -6,14 +8,17 @@ class Variables {
   // static const String baseUrl = 'http://quetraverse.pro/efms/api/myapi';
 
 
-  // Use --dart-define=BASE_URL=<url> to override at build/run time
-  // Default points to local Laravel backend (laravel-fms, DB: efms) on the
-  // dev machine's LAN IP, reachable from a physical Android device on the
-  // same Wi-Fi. For the Android emulator, override with 10.0.2.2.
-  // Production: https://jms.euodoo.com.ph/api/myapi
+  // Use --dart-define=BASE_URL=<url> to override at build/run time.
+  // A release build defaults to production (laravel-jms serves the legacy
+  // API at /myapi, not the old /api/myapi), so an APK built without the
+  // define can never ship pointing at a dev machine. Debug and profile
+  // builds default to the local Laravel backend on the dev machine's LAN
+  // IP; for the Android emulator, override with 10.0.2.2.
   static const String baseUrl = String.fromEnvironment(
     'BASE_URL',
-    defaultValue: 'http://172.31.55.206:8000/myapi',
+    defaultValue: kReleaseMode
+        ? 'https://jms.euodoo.com.ph/myapi'
+        : 'http://172.31.55.206:8000/myapi',
   );
   // API endpoints helper methods
   static String getProfileEndpoint(String userId) =>

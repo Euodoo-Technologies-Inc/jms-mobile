@@ -12,13 +12,14 @@ E-FMS (Electronic Fleet Management System) — a Flutter mobile app for fleet ma
 # Install dependencies
 flutter pub get
 
-# Run on device/emulator (default BASE_URL is local dev server)
+# Run on device/emulator (debug defaults to the local dev server)
 flutter run
 
-# Run with custom API base URL
-flutter run --dart-define=BASE_URL=https://your-server/api/myapi
+# Run or build against another server (staging, emulator, ...)
+flutter run --dart-define=BASE_URL=https://your-server/myapi \
+  --dart-define=DISPATCH_BASE_URL=https://your-server/api/dispatch
 
-# Build APK (default BASE_URL points to production)
+# Build APK (release defaults to production, jms.euodoo.com.ph)
 flutter build apk --release
 
 # Regenerate app icons after changing assets/images/logo.jpg
@@ -28,7 +29,7 @@ dart run flutter_launcher_icons
 flutter test
 ```
 
-The `BASE_URL` is configured via `--dart-define` and defaults to `https://jms.euodoo.com.ph/api/myapi` in `lib/core/constants/variables.dart`.
+`BASE_URL` (two-wheels, `lib/core/constants/variables.dart`) and `DISPATCH_BASE_URL` (four-wheels, `lib/core/dispatch/dispatch_constants.dart`) are set with `--dart-define`. Without them a release build uses production (`https://jms.euodoo.com.ph/myapi` and `/api/dispatch`, served by laravel-jms) and a debug build uses the local dev server.
 
 ## Architecture
 

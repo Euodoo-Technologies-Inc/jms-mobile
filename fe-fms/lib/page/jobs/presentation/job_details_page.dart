@@ -54,20 +54,6 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
   List<XFile> _unsentPhotos = [];
   String? _unsentNotes;
 
-  /// Shows a spinner that Back can't dismiss and returns its closer, which
-  /// pops the spinner exactly once however many paths call it — a second pop
-  /// would close this page (and the rider's photos) instead.
-  VoidCallback _showBlockingProgress(BuildContext context) {
-    final navigator = Navigator.of(context, rootNavigator: true);
-    var open = true;
-    AppDialog.showLoading(context);
-    return () {
-      if (!open) return;
-      open = false;
-      navigator.pop();
-    };
-  }
-
   @override
   void dispose() {
     _cancelReasonController.dispose();
@@ -487,7 +473,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
       return;
     }
 
-    final closeProgress = _showBlockingProgress(context);
+    final closeProgress = AppDialog.showLoading(context);
 
     try {
       final response = await _jobsController.startJob(jobId);
@@ -580,7 +566,7 @@ Future<void> _finishJob(BuildContext context) async {
   await Future.delayed(const Duration(milliseconds: 400));
   if (!mounted) return;
 
-  final closeProgress = _showBlockingProgress(context);
+  final closeProgress = AppDialog.showLoading(context);
 
   try {
     // Check connectivity to decide online/offline path
@@ -1325,7 +1311,7 @@ Future<void> _finishJob(BuildContext context) async {
     final scheduledDate = result['date'] as DateTime;
     final notes = result['notes'] as String?;
 
-    final closeProgress = _showBlockingProgress(context);
+    final closeProgress = AppDialog.showLoading(context);
 
     try {
       final response = await _jobsController.rescheduleJob(
@@ -1424,7 +1410,7 @@ Future<void> _finishJob(BuildContext context) async {
       return;
     }
 
-    final closeProgress = _showBlockingProgress(context);
+    final closeProgress = AppDialog.showLoading(context);
 
     try {
       final response = await _jobsController.cancelJob(
