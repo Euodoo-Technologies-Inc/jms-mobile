@@ -47,16 +47,27 @@ class AppDialog extends StatelessWidget {
   final List<Widget> actions;
 
   /// Blocking progress overlay for a request in flight. Not dismissible by tap
-  /// or back; close it with `Navigator.of(context, rootNavigator: true).pop()`.
-  static void showLoading(BuildContext context) {
-    showDialog<void>(
+  /// or back; close it with the returned closer.
+  ///
+  /// The closer removes this overlay and nothing else, however often it is
+  /// called. A plain `pop()` would take whatever is on top: after a logout
+  /// replaced the stack mid-request that is the sign-in page, and the user
+  /// is left on a blank screen.
+  static VoidCallback showLoading(BuildContext context) {
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = DialogRoute<void>(
       context: context,
       barrierDismissible: false,
+      themes: InheritedTheme.capture(from: context, to: navigator.context),
       builder: (_) => const PopScope(
         canPop: false,
         child: Center(child: CircularProgressIndicator()),
       ),
     );
+    navigator.push(route);
+    return () {
+      if (route.isActive) navigator.removeRoute(route);
+    };
   }
 
   @override
