@@ -63,12 +63,40 @@ void main() {
     notice.dismiss();
   });
 
+  // A subscription mismatch logs out with its own notice and then answers
+  // the request with a 401, which the caller treats as an expired session.
+  testWidgets(
+      'a 401 that follows a logout neither logs out again nor replaces its '
+      'notice', (tester) async {
+    await SecureStorage().write(Variables.prefApiKey, 'old-key');
+    final notice = Get.put(DispatchNoticeController());
+    final auth = Get.put(AuthController());
+    var logouts = 0;
+    auth.deleteFcmToken = () async => logouts++;
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    await tester.pumpAndSettle();
+    expect(auth.isAuthenticated.value, isTrue);
+
+    const mismatch =
+        'Your subscription type has changed. Please sign in again.';
+    await tester.runAsync(() => auth.logout(notice: mismatch));
+    await tester.runAsync(
+      () => auth.logout(notice: HttpErrorHandler.sessionExpiredNotice),
+    );
+    await tester.pumpAndSettle();
+
+    expect(logouts, 1);
+    expect(notice.current.value?.message, mismatch);
+    notice.dismiss();
+  });
+
   // One device token serves both sessions; the server forgets the 2W
   // user's copy at logout either way.
   for (final fourWheelsSignedIn in [true, false]) {
     testWidgets(
         '2W logout ${fourWheelsSignedIn ? 'keeps the push token while a 4W session is signed in' : 'alone deletes the push token'}',
         (tester) async {
+      await SecureStorage().write(Variables.prefApiKey, 'old-key');
       final notice = Get.put(DispatchNoticeController());
       final auth = Get.put(AuthController());
       var deleted = 0;
@@ -76,6 +104,7 @@ void main() {
       if (fourWheelsSignedIn) Get.put<DispatchAuthController>(_FourWheels());
 
       await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+      await tester.pumpAndSettle();
       await tester.runAsync(auth.logout);
       await tester.pumpAndSettle();
 

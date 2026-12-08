@@ -243,8 +243,11 @@ class AuthController extends GetxController {
   /// Profile button, every 401 and the subscription-mismatch check all land
   /// here. [notice] (e.g. "Session expired") is shown over the chooser.
   Future<void> logout({String? notice}) async {
-    // Several requests can 401 at once; only the first one logs out.
-    if (_loggingOut) return;
+    // Several requests can 401 at once; only the first one logs out. One
+    // that arrives after the logout finished finds nobody signed in: running
+    // it again would repeat the whole teardown and put its "Session expired"
+    // over the notice the real reason left (a subscription change).
+    if (_loggingOut || !isAuthenticated.value) return;
     _loggingOut = true;
     try {
       await _logout();
