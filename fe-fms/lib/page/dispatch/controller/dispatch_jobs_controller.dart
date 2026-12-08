@@ -401,6 +401,12 @@ class DispatchJobsController extends GetxController
     _riderTrackTimer = null;
   }
 
+  /// Android's "turn on location" dialog was declined. Asking for a fresh fix
+  /// opens that dialog again every time, and the tracker asks every 10 s, so
+  /// from here on only the rider's own ask (recenter) requests one. Not reset
+  /// on resume: the dialog itself pauses and resumes the app.
+  bool locationPromptDeclined = false;
+
   /// One-shot rider fix. Deliberately *not* a position-stream subscription —
   /// every emission would invalidate the map widget's ValueKey and tear down
   /// the native view, which crashes on lower-end devices.
@@ -432,14 +438,20 @@ class DispatchJobsController extends GetxController
           }
         }
       }
-      final fresh = await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.medium,
-          timeLimit: Duration(seconds: 6),
-        ),
-      );
-      riderPos.value = GeoPoint(fresh.latitude, fresh.longitude);
-      _updateHeading(fresh);
+      // After a decline only the rider's own ask (recenter) tries again.
+      if (!locationPromptDeclined || (force && !silent)) {
+        final fresh = await Geolocator.getCurrentPosition(
+          locationSettings: const LocationSettings(
+            accuracy: LocationAccuracy.medium,
+            timeLimit: Duration(seconds: 6),
+          ),
+        );
+        locationPromptDeclined = false;
+        riderPos.value = GeoPoint(fresh.latitude, fresh.longitude);
+        _updateHeading(fresh);
+      }
+    } on LocationServiceDisabledException {
+      locationPromptDeclined = true;
     } catch (_) {
       // Permission / timeout — leave whatever we already had.
     } finally {

@@ -24,10 +24,12 @@ class _Jobs extends DispatchJobsController {
 
 void main() {
   late int gpsReads;
+  late bool declined;
 
   setUp(() {
     SharedPreferences.setMockInitialValues({});
     gpsReads = 0;
+    declined = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       const MethodChannel('flutter.baseflow.com/geolocator'),
@@ -39,6 +41,9 @@ void main() {
             return 3; // while in use
           case 'getCurrentPosition':
             gpsReads++;
+            if (declined) {
+              throw PlatformException(code: 'LOCATION_SERVICES_DISABLED');
+            }
             return {
               'latitude': 13.4,
               'longitude': 121.2,
@@ -72,5 +77,24 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
 
     expect(gpsReads, 0);
+  });
+
+  testWidgets('a declined location dialog is not re-opened by every ping',
+      (tester) async {
+    declined = true;
+    Get.put<DispatchAuthController>(_SignedIn());
+    final jobs = Get.put<DispatchJobsController>(_Jobs());
+    jobs.jobs.assignAll([
+      DispatchJob(id: 7, jobName: 'A', status: 1, lat: 13.45, lng: 121.2),
+    ]);
+    final service = await DispatchPositionService(
+      pollInterval: const Duration(milliseconds: 100),
+    ).init();
+    addTearDown(service.onClose);
+
+    await tester.pump(const Duration(milliseconds: 550));
+
+    expect(gpsReads, 1);
+    expect(jobs.locationPromptDeclined, isTrue);
   });
 }
