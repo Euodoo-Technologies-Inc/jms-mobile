@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart';
 import 'dart:developer';
 
 import 'package:get/get.dart';
@@ -57,6 +58,7 @@ class SyncService extends GetxService {
 
       final connectivity = Get.find<ConnectivityService>();
 
+      final results = {for (final o in _SyncOutcome.values) o: <int?>[]};
       for (final item in items) {
         // Check connectivity before each item
         if (!connectivity.isConnected.value) {
@@ -64,7 +66,25 @@ class SyncService extends GetxService {
           break;
         }
 
-        await _syncItem(item);
+        final outcome = await _syncItem(item);
+        if (outcome != null) results[outcome]!.add(item.jobId);
+      }
+
+      // One notice for the run: the banner holds one at a time, so per-job
+      // notices replaced each other and a discarded job could go unseen.
+      final summary = syncSummary(
+        synced: results[_SyncOutcome.synced]!,
+        discarded: results[_SyncOutcome.discarded]!,
+        retrying: results[_SyncOutcome.retrying]!,
+      );
+      if (summary != null) {
+        if (summary.isError) {
+          AppFeedback.error(summary.message);
+        } else if (results[_SyncOutcome.retrying]!.isNotEmpty) {
+          AppFeedback.info(summary.message);
+        } else {
+          AppFeedback.success(summary.message);
+        }
       }
 
       // Refresh jobs controller if registered
@@ -81,9 +101,9 @@ class SyncService extends GetxService {
     }
   }
 
-  Future<void> _syncItem(OfflineQueueItem item) async {
+  Future<_SyncOutcome?> _syncItem(OfflineQueueItem item) async {
     final itemId = item.id;
-    if (itemId == null) return;
+    if (itemId == null) return null;
 
     try {
       await _queueRepo.markSyncing(itemId);
@@ -104,7 +124,7 @@ class SyncService extends GetxService {
       }
 
       log('Job #${item.jobId} synced successfully', name: 'SyncService');
-      AppFeedback.success('Job #${item.jobId} synced successfully');
+      return _SyncOutcome.synced;
     } catch (e) {
       log('Failed to sync job #${item.jobId}: $e', name: 'SyncService', level: 1000);
 
@@ -116,12 +136,12 @@ class SyncService extends GetxService {
           await ImageStorageService.deleteImages(item.imagePaths!);
         }
 
-        AppFeedback.error('Job #${item.jobId} failed after 3 attempts. Discarded.');
+        return _SyncOutcome.discarded;
       } else {
         // Reset to pending for retry on next sync cycle
         await _queueRepo.resetToPendingWithRetry(itemId, newRetryCount);
 
-        AppFeedback.info('Job #${item.jobId} will retry ($newRetryCount/3)');
+        return _SyncOutcome.retrying;
       }
     }
   }
@@ -170,4 +190,45 @@ class SyncService extends GetxService {
       throw Exception(response.message ?? 'Server rejected reschedule request');
     }
   }
+}
+
+enum _SyncOutcome { synced, discarded, retrying }
+
+/// The one notice for a sync run, or null when nothing was attempted. A
+/// discarded job leads and makes it an error: its finish data and photos
+/// are gone, and the driver has to redo the job's report.
+@visibleForTesting
+({String message, bool isError})? syncSummary({
+  required List<int?> synced,
+  required List<int?> discarded,
+  required List<int?> retrying,
+}) {
+  String jobs(int n) => n == 1 ? '1 job' : '$n jobs';
+  String named(List<int?> ids) =>
+      '${ids.length == 1 ? 'Job' : 'Jobs'} ${ids.map((id) => '#$id').join(', ')}';
+
+  if (discarded.isNotEmpty) {
+    final others = synced.isEmpty
+        ? ''
+        : ' ${synced.length} other ${synced.length == 1 ? 'job' : 'jobs'} synced.';
+    return (
+      message: '${named(discarded)} could not be synced after 3 attempts and '
+          '${discarded.length == 1 ? 'was' : 'were'} discarded.$others',
+      isError: true,
+    );
+  }
+  if (retrying.isNotEmpty) {
+    final done = synced.isEmpty ? '' : '${jobs(synced.length)} synced. ';
+    return (
+      message: '$done${named(retrying)} will be retried.',
+      isError: false,
+    );
+  }
+  if (synced.isEmpty) return null;
+  return (
+    message: synced.length == 1
+        ? 'Job #${synced.single} synced successfully.'
+        : '${jobs(synced.length)} synced successfully.',
+    isError: false,
+  );
 }
