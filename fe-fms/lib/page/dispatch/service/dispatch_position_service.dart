@@ -59,7 +59,10 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
     // Watch first: the watcher is what notices a job going on-the-way, so it
     // must be bound before any job is active, not only once one is.
     _ensureJobsWatcher();
-    final shouldRun = _foreground && _vehicleMissing == false && _hasActiveJob();
+    final shouldRun = _foreground &&
+        _vehicleMissing == false &&
+        _signedIn() &&
+        _hasActiveJob();
     if (shouldRun) {
       _ensureRunning();
     } else {
@@ -80,6 +83,12 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
     _watchedJobs = jobs;
     if (jobs != null) _jobsWorker = ever(jobs.jobs, (_) => _reevaluate());
   }
+
+  /// Sign-out flips this before the jobs controller is deleted, so the jobs
+  /// alone would keep the pings going for a session that has ended.
+  bool _signedIn() =>
+      Get.isRegistered<DispatchAuthController>() &&
+      Get.find<DispatchAuthController>().isAuthenticated.value;
 
   bool _hasActiveJob() {
     if (!Get.isRegistered<DispatchJobsController>()) return false;
