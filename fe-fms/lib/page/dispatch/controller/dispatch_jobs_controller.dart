@@ -810,6 +810,7 @@ class DispatchJobsController extends GetxController
   }
 
   Future<void> _writeRouteCache(int jobId, _Routed routed) async {
+    if (isClosed) return;
     try {
       final route = routed.route;
       final prefs = await SharedPreferences.getInstance();
@@ -840,6 +841,8 @@ class DispatchJobsController extends GetxController
   List<Map<String, dynamic>> _todayJson = [];
 
   Future<void> _writeCache() async {
+    // Signed out while a request was on its way: nothing is kept.
+    if (isClosed) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(

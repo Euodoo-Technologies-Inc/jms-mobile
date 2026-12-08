@@ -234,6 +234,59 @@ void main() {
     notice.dismiss();
   });
 
+  // The next rider's map starts from the cached list, and keeps it for as
+  // long as the first refresh fails: another rider's customers and addresses.
+  testWidgets('signing out leaves no cached jobs or route for the next rider',
+      (tester) async {
+    final notice = Get.put(DispatchNoticeController());
+    Get.put(AuthController());
+    final auth = Get.put<DispatchAuthController>(_SignedIn());
+    await tester.pumpWidget(const GetMaterialApp(home: Scaffold()));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(DispatchConstants.prefJobsTodayCache, '[{"id":7}]');
+    await prefs.setString(DispatchConstants.prefJobsTodayCachedAt, '2026-12-08');
+    await prefs.setString(DispatchConstants.prefRouteCache, '{"job_id":7}');
+
+    await tester.runAsync(auth.handleUnauthorized);
+    await tester.pumpAndSettle();
+
+    expect(prefs.getString(DispatchConstants.prefJobsTodayCache), isNull);
+    expect(prefs.getString(DispatchConstants.prefJobsTodayCachedAt), isNull);
+    expect(prefs.getString(DispatchConstants.prefRouteCache), isNull);
+    notice.dismiss();
+  });
+
+  // A poll can be on its way when the rider signs out.
+  test('a list that lands after sign-out is not cached for the next rider',
+      () async {
+    final landed = Completer<void>();
+    final ctrl = DispatchJobsController(
+      datasource: DispatchJobsDatasource(
+        client: DispatchApiClient(
+          httpClient: MockClient((_) async {
+            await landed.future;
+            return http.Response(
+              jsonEncode({
+                'data': {
+                  'jobs': [_job],
+                },
+              }),
+              200,
+            );
+          }),
+        ),
+      ),
+    );
+    final refresh = ctrl.refreshToday();
+
+    ctrl.onDelete(); // what sign-out does to the jobs controller
+    landed.complete();
+    await refresh;
+
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getString(DispatchConstants.prefJobsTodayCache), isNull);
+  });
+
   testWidgets('a 401 during Finish lands on sign-in with a notice', (
     tester,
   ) async {
