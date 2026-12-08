@@ -795,7 +795,8 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
       final panelJob = _panelJob;
 
       // Both layers are bottom-aligned, and the one that is off is only
-      // mounted while it slides out.
+      // mounted while it slides out — and takes no taps on the way: its
+      // buttons act on a job or a list the rider has just left.
       return Stack(
         alignment: Alignment.bottomCenter,
         children: [
@@ -803,7 +804,9 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
             SlideTransition(
               key: const ValueKey('cards-layer'),
               position: _cardsSlide,
-              child: SafeArea(
+              child: IgnorePointer(
+                ignoring: isFocused,
+                child: SafeArea(
                 key: const ValueKey('carousel'),
                 top: false,
                 child: SizedBox(
@@ -814,13 +817,16 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
                     onSelect: _select,
                   ),
                 ),
+                ),
               ),
             ),
           if (panelJob != null && (isFocused || swapping))
             SlideTransition(
               key: const ValueKey('panel-layer'),
               position: _panelSlide,
-              child: _FocusedJobPanel(
+              child: IgnorePointer(
+                ignoring: !isFocused,
+                child: _FocusedJobPanel(
                 key: ValueKey('panel_${panelJob.id}'),
                 job: panelJob,
                 stopNumber: panelJob.routeOrder ??
@@ -841,6 +847,7 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
                 onFracChanged: (f) => _panelFrac.value = f,
                 onFracLive: (f) => _panelFracLive.value = f,
                 panelDragging: _panelDragging,
+              ),
               ),
             ),
         ],
@@ -1290,7 +1297,12 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
   /// name or 1.3× text gets a taller peek. The content can't scroll here.
   double _peekFrac = _minFrac;
 
-  bool get _atPeek => _frac <= _peekFrac + 0.005;
+  /// False when the summary is taller than the panel may be (short screen,
+  /// large text, a long name): the "peek" is then just the maximum height,
+  /// and locking the scroll there would leave the rest out of reach.
+  bool _peekShowsSummary = true;
+
+  bool get _atPeek => _peekShowsSummary && _frac <= _peekFrac + 0.005;
 
   /// Drag/tap snap anchors: collapsed peek, content-fit, near-full.
   List<double> get _anchors => [_peekFrac, _fitFrac, _maxFrac];
@@ -1387,7 +1399,9 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
       final summaryH = pillRow
           .localToGlobal(Offset(0, pillRow.size.height), ancestor: content)
           .dy;
-      _peekFrac = frac(summaryH + 16).clamp(_minFrac, _maxFrac);
+      final peek = frac(summaryH + 16);
+      _peekShowsSummary = peek <= _maxFrac;
+      _peekFrac = peek.clamp(_minFrac, _maxFrac);
       target = frac(content.size.height + 6).clamp(_peekFrac, _maxFrac);
     }
     // Capture whether the rider was sitting at the previous fit anchor
@@ -1430,10 +1444,10 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
     // so the previously-measured fit anchor is wrong. Re-measure next frame.
     final oldJob = oldWidget.job;
     final newJob = widget.job;
-    final actionableChanged = oldJob.isOnTheWay != newJob.isOnTheWay ||
-        oldJob.actualArrival != newJob.actualArrival ||
-        oldJob.finishWhen != newJob.finishWhen ||
-        oldJob.isReschedulePending != newJob.isReschedulePending ||
+    // Any fresh copy of the job can be taller or shorter: a note, a flag
+    // moving notes to the top block, a section dropped. Measuring is cheap,
+    // and a rider who dragged the panel elsewhere keeps their size.
+    final actionableChanged = !identical(oldJob, newJob) ||
         oldWidget.hasOtherActive != widget.hasOtherActive ||
         oldWidget.isNextInQueue != widget.isNextInQueue;
     if (actionableChanged) {
@@ -1554,10 +1568,10 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                       // Header — mirrors the carousel card's header so the
                       // card visually "becomes" the panel. The close button
                       // sits on this row, centred on it; a long name wraps
-                      // before it. Right padding 10 so the ✕ glyph's edge
-                      // (8 in from its 40dp box) lands on the 18dp edge.
+                      // before it. Right padding 6 so the ✕ glyph's edge
+                      // (12 in from its 48dp box) lands on the 18dp edge.
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 0, 10, 0),
+                        padding: const EdgeInsets.fromLTRB(18, 0, 6, 0),
                         child: Row(
                           children: [
                             Expanded(
@@ -1589,11 +1603,9 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                                 ],
                               ),
                             ),
-                            const SizedBox(width: 8),
+                            const SizedBox(width: 4),
                             IconButton(
                               tooltip: 'Back to list',
-                              // 40dp box; the padded tap target is still 48.
-                              visualDensity: VisualDensity.compact,
                               icon: const Icon(Icons.close,
                                   color: Colors.white),
                               onPressed: widget.onClose,
@@ -1702,6 +1714,10 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                             children: [
                               for (final section in sections)
                                 DispatchJobDetailSectionTile(
+                                  // By heading, not by position: a flag can
+                                  // drop a section, and the next one would
+                                  // take its slot and its open state.
+                                  key: ValueKey(section.heading),
                                   section: section,
                                   onExpansionChanged: _refitAfterSectionToggle,
                                 ),
