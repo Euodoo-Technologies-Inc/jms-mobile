@@ -76,6 +76,16 @@ void main() {
     expect(find.text('STOP 3'), findsNothing);
   });
 
+  testWidgets('a day with every job finished does not read as an empty day',
+      (tester) async {
+    jobs.jobs.assignAll([_done]);
+    await tester.pumpWidget(
+        const GetMaterialApp(home: DispatchJobsOverviewPage()));
+
+    expect(find.text('No jobs for today.'), findsNothing);
+    expect(find.text('All jobs finished. See Job history.'), findsOneWidget);
+  });
+
   testWidgets('a job with no route order never repeats another stop number',
       (tester) async {
     // Stop 1 was finished offline, so the server has not renumbered yet.

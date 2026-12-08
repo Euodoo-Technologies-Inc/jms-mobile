@@ -106,6 +106,10 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
     final bool? serverCanFinish = isOngoing ? job.canFinish : null;
     final String? rescheduledDateJob = isOngoing ? job.rescheduledDateJob : null;
     final String? reasonReject = isOngoing ? job.reasonReject : null;
+    final String? rejectedMessage = isOngoing
+        ? rescheduleRejectedMessage(
+            status: rescheduleStatus, reason: reasonReject)
+        : null;
 
     // Local fallback: rescheduledJobs map (for optimistic UI after reschedule request)
     final localRescheduledDate = jobIdValue != null
@@ -269,12 +273,12 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
               ),
 
               // Reschedule rejection info
-              if (isOngoing && rescheduleStatus == 3 && reasonReject != null) ...[
+              if (rejectedMessage != null) ...[
                 const SizedBox(height: sectionSpacing),
                 DetailNoticeCard(
                   icon: Icons.warning_amber_rounded,
                   title: 'Reschedule rejected',
-                  message: reasonReject,
+                  message: rejectedMessage,
                   color: colorScheme.error,
                   footnote: 'You must complete this job.',
                 ),
@@ -1532,3 +1536,12 @@ Future<void> _finishJob(BuildContext context) async {
   }
 }
 
+/// The text of the "Reschedule rejected" notice, or null when there is
+/// nothing to show. A rejection with no reason given still gets a notice:
+/// the card is the only place the driver learns the request was refused.
+@visibleForTesting
+String? rescheduleRejectedMessage({required int? status, String? reason}) {
+  if (status != 3) return null;
+  final given = reason?.trim() ?? '';
+  return given.isEmpty ? 'Your request to reschedule was not approved.' : given;
+}

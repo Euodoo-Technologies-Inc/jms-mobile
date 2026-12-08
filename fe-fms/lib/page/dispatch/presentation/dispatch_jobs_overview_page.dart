@@ -36,7 +36,11 @@ class DispatchJobsOverviewPage extends StatelessWidget {
         if (jobs.isEmpty) {
           return Center(
             child: Text(
-              'No jobs for today.',
+              // Finished jobs are hidden here (#85); a day with all of them
+              // done is not a day with none.
+              ctrl.jobs.isEmpty
+                  ? 'No jobs for today.'
+                  : 'All jobs finished. See Job history.',
               style: Theme.of(context).textTheme.bodyLarge?.copyWith(
                 color: palette.subtle,
               ),

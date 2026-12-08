@@ -112,6 +112,40 @@ void main() {
     expect(await DispatchQueueRepository().readAll(), hasLength(1));
   });
 
+  // The list refresh that follows a finish (#85) is a convenience. If it
+  // fails, the finish still went through and must not look as if it didn't.
+  test('a failed refresh after a successful Finish raises no error',
+      () async {
+    var gets = 0;
+    final server = MockClient((req) async {
+      if (req.method != 'GET') {
+        return http.Response(jsonEncode({'data': {..._job, 'status': 2}}), 200);
+      }
+      if (++gets > 1) throw const SocketException('signal dropped');
+      return http.Response(
+        jsonEncode({
+          'data': {
+            'jobs': [_job],
+          },
+        }),
+        200,
+      );
+    });
+    final ctrl = DispatchJobsController(
+      datasource: DispatchJobsDatasource(
+        client: DispatchApiClient(httpClient: server),
+      ),
+    );
+    await ctrl.refreshToday();
+
+    await ctrl.finishJob(7, meterNumber: '1');
+    await pumpEventQueue();
+
+    expect(gets, 2, reason: 'the follow-up refresh ran');
+    expect(ctrl.error.value, isNull);
+    expect(ctrl.isStale.value, isFalse);
+  });
+
   // A finish is followed by a list refresh (#85). On a slow connection that
   // list can land after the rider has already started the next job.
   test('a list fetched before a Start does not undo that Start', () async {

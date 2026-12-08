@@ -2,6 +2,8 @@ import 'dart:developer';
 
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:fms/core/constants/variables.dart';
 import 'package:fms/core/widgets/app_feedback.dart';
 import 'package:fms/data/datasource/auth_remote_datasource.dart';
 import 'package:fms/data/datasource/profile_remote_datasource.dart';
@@ -10,7 +12,10 @@ import 'package:fms/page/auth/controller/auth_controller.dart';
 
 /// Controller for managing user profile data and authentication state.
 class ProfileController extends GetxController {
-  final ProfileRemoteDataSource _profileDs = ProfileRemoteDataSource();
+  ProfileController({ProfileRemoteDataSource? profileDatasource})
+      : _profileDs = profileDatasource ?? ProfileRemoteDataSource();
+
+  final ProfileRemoteDataSource _profileDs;
 
   final AuthRemoteDataSource _authDs = AuthRemoteDataSource();
 
@@ -20,9 +25,38 @@ class ProfileController extends GetxController {
   final RxnString error = RxnString();
 
   // Note: the profile page renders from the cached identity on
-  // [AuthController] (persisted at login), so this controller no longer
-  // fetches on init — it exists for change-password and logout. [fetchProfile]
-  // remains available for an explicit refresh if ever needed.
+  // [AuthController] (persisted at login), so this controller only fetches
+  // when that identity is missing — a session from before it was saved.
+  // Otherwise it exists for change-password and logout.
+
+  @override
+  void onInit() {
+    super.onInit();
+    _backfillIdentity();
+  }
+
+  /// A session that began before the name and email were saved at sign-in
+  /// (a user who updated the app while signed in) has neither, and would
+  /// read "Unknown" until the next sign-in. Fetched once, then kept.
+  Future<void> _backfillIdentity() async {
+    if (!Get.isRegistered<AuthController>()) return;
+    final auth = Get.find<AuthController>();
+    bool missing(String? v) => v == null || v.trim().isEmpty;
+    if (!missing(auth.fullName.value) && !missing(auth.userEmail.value)) return;
+
+    await fetchProfile();
+    final data = profile.value?.data;
+    if (data == null) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (missing(auth.fullName.value) && !missing(data.fullname)) {
+      auth.fullName.value = data.fullname;
+      await prefs.setString(Variables.prefFullName, data.fullname!);
+    }
+    if (missing(auth.userEmail.value) && !missing(data.email)) {
+      auth.userEmail.value = data.email;
+      await prefs.setString(Variables.prefEmail, data.email!);
+    }
+  }
 
   /// Fetches the user's profile information.
   Future<void> fetchProfile() async {

@@ -859,9 +859,12 @@ class DispatchJobsController extends GetxController
     }
   }
 
-  Future<void> refreshToday() async {
+  /// [quiet] is for a refresh nobody asked for (the one that follows a
+  /// finish): if it fails, the screen keeps what it has and says nothing;
+  /// the 30 s poll reports a lost connection soon enough.
+  Future<void> refreshToday({bool quiet = false}) async {
     isLoading.value = true;
-    error.value = null;
+    if (!quiet) error.value = null;
     try {
       final patchesBefore = _patches;
       var fetched = await _ds.jobsTodayJson();
@@ -878,10 +881,12 @@ class DispatchJobsController extends GetxController
       await _writeCache();
     } on DispatchApiException catch (e) {
       if (await _handleTerminalAuth(e)) return;
+      if (quiet) return;
       // Keep any cached jobs visible; surface a friendly error.
       error.value = userMessage(e);
       if (jobs.isNotEmpty) isStale.value = true;
     } catch (e) {
+      if (quiet) return;
       error.value = userMessage(e);
       if (jobs.isNotEmpty) isStale.value = true;
     } finally {
@@ -990,7 +995,7 @@ class DispatchJobsController extends GetxController
       await DispatchIdempotencyStore.clear(
           action: _finishAction, jobId: jobId);
       // Renumber the remaining stops now, not at the next poll (#85).
-      unawaited(refreshToday());
+      unawaited(refreshToday(quiet: true));
       return updated;
     } on DispatchApiException catch (e) {
       if (e.isUnauthorized || e.isAccountDisabled) {
