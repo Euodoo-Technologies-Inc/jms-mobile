@@ -56,12 +56,17 @@ DispatchJob _ormecoJob({String? flag, String customer = 'JUAN DELA CRUZ'}) =>
     });
 
 Future<void> _pumpPanel(WidgetTester tester,
-    [DispatchJob? job, double? etaMeters, double textScale = 1]) async {
-  tester.view.physicalSize = const Size(360, 780);
+    [DispatchJob? job,
+    double? etaMeters,
+    double textScale = 1,
+    Size screen = const Size(360, 780),
+    bool fresh = true]) async {
+  tester.view.physicalSize = screen;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
-  // Fresh tree each time, so a second pump doesn't inherit expanded tiles.
-  await tester.pumpWidget(const SizedBox());
+  // Fresh tree each time, so a second pump doesn't inherit expanded tiles —
+  // unless the test is about the same panel getting an updated job.
+  if (fresh) await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(MaterialApp(
     builder: (context, child) => MediaQuery(
       data: MediaQuery.of(context)
@@ -88,7 +93,95 @@ Future<Rect> _dragToPeek(WidgetTester tester) async {
   return tester.getRect(find.byType(AnimatedContainer));
 }
 
+/// A job with three sections; the middle one holds only a note, so it is
+/// moved to the top block (and its section dropped) once the job is flagged.
+DispatchJob _threeSections({String? flag}) => DispatchJob.fromJson({
+      'id': 908193,
+      'job_name': 'Reconnection',
+      'customer': 'MARIA SANTOS',
+      'address': 'Brgy. Lalud, Calapan City',
+      'lat': 13.41,
+      'lng': 121.18,
+      'external_status': flag == null ? null : 'has_problem',
+      'external_status_label': flag,
+      'external_details': [
+        for (final (heading, label) in [
+          ('Detail', 'Account no'),
+          ('Action', 'Action taken'),
+          ('Billing', 'Amount due'),
+        ])
+          {
+            'heading': heading,
+            'fields': [
+              {'label': label, 'value': '012026940280'},
+            ],
+          },
+      ],
+    });
+
 void main() {
+  // A poll can change the job under an open panel.
+  testWidgets('an expanded section does not hand its state to the next one '
+      'when it disappears', (tester) async {
+    await _pumpPanel(tester, _threeSections());
+    await tester.ensureVisible(find.text('Action'));
+    await tester.tap(find.text('Action'));
+    await tester.pumpAndSettle();
+    expect(find.text('Action taken'), findsOneWidget);
+
+    // Flagged: the Action section's only field moves to the top block.
+    await _pumpPanel(tester, _threeSections(flag: 'Has problem'), null, 1,
+        const Size(360, 780), false);
+
+    expect(find.text('Billing'), findsOneWidget);
+    expect(find.text('Amount due'), findsNothing,
+        reason: 'Billing was never opened');
+  });
+
+  testWidgets('the panel grows when the job under it gains content',
+      (tester) async {
+    await _pumpPanel(tester, _ormecoJob());
+    final before = tester.getRect(find.byType(AnimatedContainer)).height;
+
+    // Flagged: the status pill and the remarks appear in the top block.
+    await _pumpPanel(tester, _ormecoJob(flag: 'Has problem'), null, 1,
+        const Size(360, 780), false);
+
+    expect(tester.getRect(find.byType(AnimatedContainer)).height,
+        greaterThan(before));
+  });
+
+  testWidgets('the content scrolls when even the summary does not fit',
+      (tester) async {
+    // A short screen, 2x text and a three-line name: the summary alone is
+    // taller than the panel is allowed to be.
+    await _pumpPanel(
+      tester,
+      _ormecoJob(customer: 'JUAN MIGUEL DELA CRUZ SANTOS REYES III AND SONS'),
+      null,
+      2,
+      const Size(360, 480),
+    );
+
+    await tester.drag(
+        find.byType(SingleChildScrollView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+
+    final scroll = tester.state<ScrollableState>(find.descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.byType(Scrollable),
+    ));
+    expect(scroll.position.pixels, greaterThan(0));
+  });
+
+  testWidgets('the close button is a full 48dp target', (tester) async {
+    await _pumpPanel(tester);
+    // The button with its tap-target padding, not just the inked box.
+    final size = tester.getSize(find.widgetWithIcon(IconButton, Icons.close));
+    expect(size.width, greaterThanOrEqualTo(48));
+    expect(size.height, greaterThanOrEqualTo(48));
+  });
+
   testWidgets('detail labels stay on one line at 1.0x on a 360dp phone',
       (tester) async {
     await _pumpPanel(tester);

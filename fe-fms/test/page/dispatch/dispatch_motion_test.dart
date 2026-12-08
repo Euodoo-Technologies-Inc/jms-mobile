@@ -12,9 +12,18 @@ import 'package:shared_preferences/shared_preferences.dart';
 /// Jobs controller with no polling, GPS or network — the tests set its Rx
 /// state directly.
 class _FakeJobsController extends DispatchJobsController {
+  /// Jobs the page asked to start.
+  final started = <int>[];
+
   @override
   // ignore: must_call_super
   void onInit() {}
+
+  @override
+  Future<DispatchJob> startJob(int jobId) async {
+    started.add(jobId);
+    return jobs.firstWhere((j) => j.id == jobId);
+  }
 }
 
 void main() {
@@ -150,6 +159,26 @@ void main() {
     await settle(tester);
     expect(inPlace(tester, carousel), isTrue);
     expect(panel, findsNothing);
+    await unmountMap(tester);
+  });
+
+  testWidgets('a panel that is sliding out no longer takes taps',
+      (tester) async {
+    await pumpMapWithJob(tester, reduce: false);
+    jobs.selectedJobId.value = 1;
+    await tester.pumpAndSettle();
+
+    // The job is closed (or dropped by a refresh); its panel is on its way
+    // down but still on screen, Accept button and all.
+    jobs.selectedJobId.value = null;
+    await tester.pump();
+    await firstTick(tester);
+    expect(offScreen(tester, panel), isFalse);
+    await tester.tap(find.text('Accept job'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    expect(jobs.started, isEmpty);
+    Get.find<DispatchNoticeController>().dismiss();
     await unmountMap(tester);
   });
 
