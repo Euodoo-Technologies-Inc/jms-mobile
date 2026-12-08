@@ -29,14 +29,14 @@ class DispatchFcmService extends GetxService {
     _tokenSub =
         FirebaseMessaging.instance.onTokenRefresh.listen(_onTokenRefresh);
     // Foreground push (data payload triggers refresh per docs §9).
-    _msgSub = FirebaseMessaging.onMessage.listen(_onMessage);
+    _msgSub = FirebaseMessaging.onMessage.listen(onMessage);
     // Push tapped from background.
     _openedSub = FirebaseMessaging.onMessageOpenedApp
-        .listen((m) => _onMessage(m, opened: true));
+        .listen((m) => onMessage(m, opened: true));
     // Cold start: app launched by tapping a notification.
     try {
       final initial = await FirebaseMessaging.instance.getInitialMessage();
-      if (initial != null) _onMessage(initial, opened: true);
+      if (initial != null) onMessage(initial, opened: true);
     } catch (_) {}
     return this;
   }
@@ -46,7 +46,8 @@ class DispatchFcmService extends GetxService {
   /// Legacy pushes that don't carry `job_id` are ignored here (the legacy
   /// FCM handler still processes them). A *tapped* notification ([opened])
   /// also opens that job on the map once the refresh lands.
-  void _onMessage(RemoteMessage message, {bool opened = false}) {
+  @visibleForTesting
+  void onMessage(RemoteMessage message, {bool opened = false}) {
     final data = message.data;
     if (data.isEmpty) return;
     final jobId = data['job_id']?.toString();
@@ -56,11 +57,20 @@ class DispatchFcmService extends GetxService {
     final auth = Get.find<DispatchAuthController>();
     if (!auth.isAuthenticated.value) {
       // Cold start: the session is still restoring — retry the tap once it
-      // is up instead of dropping it.
-      if (opened) {
-        once(auth.isAuthenticated, (bool ok) {
-          if (ok) _onMessage(message, opened: true);
+      // is up instead of dropping it. Only then: with nobody signed in and
+      // no restore running, the tap would wait for whoever signs in next,
+      // hours later, and open a job in the middle of their login.
+      if (opened && auth.isLoading.value) {
+        final retry = once(auth.isAuthenticated, (bool ok) {
+          if (ok) onMessage(message, opened: true);
         });
+        // Once the restore is over the retry has either fired or has
+        // nothing to wait for.
+        once(
+          auth.isLoading,
+          (_) => retry.dispose(),
+          condition: () => !auth.isLoading.value,
+        );
       }
       return;
     }

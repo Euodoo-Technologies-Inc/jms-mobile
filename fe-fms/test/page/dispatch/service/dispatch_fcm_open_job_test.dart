@@ -1,15 +1,18 @@
 // A tapped job push opens that job on the map, but not over a Finish form:
 // popping back to the map would skip the form's "Discard this finish?" prompt
 // and drop the crew's photos, meter number and notes.
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fms/core/dispatch/dispatch_api_client.dart';
+import 'package:fms/core/dispatch/dispatch_constants.dart';
 import 'package:fms/core/models/geo.dart';
 import 'package:fms/core/theme/theme_controller.dart';
 import 'package:fms/data/dispatch/datasource/dispatch_jobs_datasource.dart';
 import 'package:fms/data/dispatch/datasource/dispatch_osrm_datasource.dart';
 import 'package:fms/data/dispatch/models/dispatch_job_model.dart';
+import 'package:fms/page/dispatch/controller/dispatch_auth_controller.dart';
 import 'package:fms/page/dispatch/controller/dispatch_jobs_controller.dart';
 import 'package:fms/page/dispatch/presentation/dispatch_finish_job_page.dart';
 import 'package:fms/page/dispatch/service/dispatch_fcm_service.dart';
@@ -41,12 +44,23 @@ class _Controller extends DispatchJobsController {
   void onInit() {}
 }
 
+/// Mid cold start: the saved session is being checked.
+class _Restoring extends DispatchAuthController {
+  @override
+  Future<void> checkSession() async => isLoading.value = true;
+}
+
+class _SignedOut extends DispatchAuthController {
+  @override
+  Future<void> checkSession() async {}
+}
+
 void main() {
   late DispatchJobsController jobs;
   late DispatchNoticeController notices;
 
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({DispatchConstants.prefToken: 't'});
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(
       const MethodChannel('flutter.baseflow.com/geolocator'),
@@ -80,6 +94,40 @@ void main() {
     expect(jobs.selectedJobId.value, isNull);
     expect(notices.current.value?.message, contains('Finish'));
     notices.dismiss();
+  });
+
+  // A tap that arrives during a cold start waits for the session to come
+  // back. One that arrives while nobody is signed in is not for whoever
+  // signs in next.
+  group('a job push tapped before the session is up', () {
+    const tap = RemoteMessage(data: {'job_id': '9'});
+
+    testWidgets('opens the job once the session is restored', (tester) async {
+      final auth = Get.put<DispatchAuthController>(_Restoring());
+      await pumpMap(tester);
+
+      DispatchFcmService().onMessage(tap, opened: true);
+      auth.isAuthenticated.value = true;
+      auth.isLoading.value = false;
+      await tester.pumpAndSettle();
+
+      expect(jobs.selectedJobId.value, 9);
+    });
+
+    testWidgets('is dropped when nobody is signed in, not replayed at the '
+        'next sign-in', (tester) async {
+      final auth = Get.put<DispatchAuthController>(_SignedOut());
+      await pumpMap(tester);
+
+      DispatchFcmService().onMessage(tap, opened: true);
+      // Hours later someone signs in on this phone.
+      auth.isLoading.value = true;
+      auth.isAuthenticated.value = true;
+      auth.isLoading.value = false;
+      await tester.pumpAndSettle();
+
+      expect(jobs.selectedJobId.value, isNull);
+    });
   });
 
   testWidgets('with no Finish form open the tap goes back to the map and '
