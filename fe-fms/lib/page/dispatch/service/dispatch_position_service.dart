@@ -34,6 +34,10 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
 
   Future<DispatchPositionService> init() async {
     WidgetsBinding.instance.addObserver(this);
+    // The observer only hears changes, and this service starts late (#62):
+    // the app can already be paused, under a system dialog for one.
+    final state = WidgetsBinding.instance.lifecycleState;
+    _foreground = state == null || state == AppLifecycleState.resumed;
 
     // React to auth changes — start/stop as the dispatch session toggles.
     if (Get.isRegistered<DispatchAuthController>()) {

@@ -2,6 +2,7 @@
 // flips the session flag before the jobs controller is deleted, so the
 // service must look at the flag itself, not only at the jobs it can still see.
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fms/data/dispatch/models/dispatch_job_model.dart';
 import 'package:fms/page/dispatch/controller/dispatch_auth_controller.dart';
@@ -121,5 +122,32 @@ void main() {
 
     expect(gpsReads, 1);
     expect(jobs.locationPromptDeclined.value, isTrue);
+  });
+
+  // The service starts after the first frame. By then the map's own ask can
+  // already have Android's location dialog up, which pauses the app; a ping
+  // then opened a second dialog on top, and one more every interval, since
+  // the first dialog's answer only arrives once the app is back.
+  testWidgets('a service that starts while the app is paused does not ping',
+      (tester) async {
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+    addTearDown(() => tester.binding
+        .handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    Get.put<DispatchAuthController>(_SignedIn());
+    final jobs = Get.put<DispatchJobsController>(_Jobs());
+    jobs.jobs.assignAll([
+      DispatchJob(id: 7, jobName: 'A', status: 1, lat: 13.45, lng: 121.2),
+    ]);
+    final service = await DispatchPositionService(
+      pollInterval: const Duration(milliseconds: 100),
+    ).init();
+    addTearDown(service.onClose);
+
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(gpsReads, 0);
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(gpsReads, greaterThan(0), reason: 'pings start once it is back');
   });
 }
