@@ -413,7 +413,24 @@ class DispatchJobsController extends GetxController
   /// out, and the answer to Android's dialog comes when the rider taps, which
   /// can be later. A decline is noted here whenever it comes, and so is the
   /// fix that ends one.
-  Future<Position> freshFix(LocationAccuracy accuracy, Duration limit) {
+  ///
+  /// One ask at a time: with location accuracy off every ask opens the
+  /// dialog, and two at once (the map's and a GPS ping's, at a cold start)
+  /// put two on screen. A second ask waits for the first, at most that one's
+  /// limit, and then does not ask if the first was declined or the app is
+  /// no longer in front (the dialog is what covers it).
+  Future<Position> freshFix(LocationAccuracy accuracy, Duration limit) async {
+    var waited = false;
+    while (_asking != null) {
+      waited = true;
+      await _asking;
+    }
+    if (waited && locationPromptDeclined.value) {
+      throw const LocationServiceDisabledException();
+    }
+    if (waited && !_isForeground) {
+      throw TimeoutException('The app is not in front', limit);
+    }
     final ask = Geolocator.getCurrentPosition(
       locationSettings: LocationSettings(accuracy: accuracy),
     );
@@ -424,8 +441,15 @@ class DispatchJobsController extends GetxController
         locationPromptDeclined.value = true;
       }
     });
-    return ask.timeout(limit);
+    final limited = ask.timeout(limit);
+    _asking = limited
+        .then((_) {}, onError: (_) {})
+        .whenComplete(() => _asking = null);
+    return limited;
   }
+
+  /// Settles when the ask in flight is answered or its limit runs out.
+  Future<void>? _asking;
 
   /// One-shot rider fix. Deliberately *not* a position-stream subscription —
   /// every emission would invalidate the map widget's ValueKey and tear down
