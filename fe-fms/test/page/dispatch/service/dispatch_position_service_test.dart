@@ -98,7 +98,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 550));
 
     expect(gpsReads, 1);
-    expect(jobs.locationPromptDeclined, isTrue);
+    expect(jobs.locationPromptDeclined.value, isTrue);
   });
 
   testWidgets('a decline that comes after the ping\'s time limit still counts',
@@ -120,6 +120,6 @@ void main() {
     await tester.pump(const Duration(seconds: 45));
 
     expect(gpsReads, 1);
-    expect(jobs.locationPromptDeclined, isTrue);
+    expect(jobs.locationPromptDeclined.value, isTrue);
   });
 }

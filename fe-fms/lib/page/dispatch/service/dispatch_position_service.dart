@@ -115,7 +115,7 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
     // No jobs controller means no job on the way: nothing to ping for.
     if (!Get.isRegistered<DispatchJobsController>()) return;
     final jobs = Get.find<DispatchJobsController>();
-    if (jobs.locationPromptDeclined) return;
+    if (jobs.locationPromptDeclined.value) return;
 
     try {
       final permission = await _ensurePermission();

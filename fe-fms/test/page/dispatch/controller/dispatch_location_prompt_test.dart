@@ -1,9 +1,22 @@
 // When Android's "turn on location accuracy" dialog is declined, every
 // further request for a fresh fix opens it again. The map asks for one every
 // 10 seconds, so a rider who said no was asked again within seconds, forever.
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:fms/core/theme/theme_controller.dart';
 import 'package:fms/page/dispatch/controller/dispatch_jobs_controller.dart';
+import 'package:fms/page/dispatch/presentation/dispatch_jobs_page.dart';
+import 'package:fms/page/dispatch/service/dispatch_notice_service.dart';
+import 'package:get/get.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Jobs controller with no polling or network; its GPS calls are real.
+class _Jobs extends DispatchJobsController {
+  @override
+  // ignore: must_call_super
+  void onInit() {}
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -23,7 +36,11 @@ void main() {
           // What the plugin reports when the dialog is declined.
           throw PlatformException(code: 'LOCATION_SERVICES_DISABLED');
         }
-        return null; // no last known position either
+        return switch (call.method) {
+          'isLocationServiceEnabled' => true,
+          'checkPermission' => 3, // while in use
+          _ => null, // no last known position either
+        };
       },
     );
   });
@@ -57,5 +74,26 @@ void main() {
     }
 
     expect(asks, 1);
+  });
+
+  // Location itself is on, so the "Location is off" banner does not show;
+  // without this one the rider sees no dot, "—" for every distance, and no
+  // reason.
+  testWidgets('after a decline the map says why there is no position',
+      (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    addTearDown(Get.reset);
+    Get.put(ThemeController());
+    Get.put(DispatchNoticeController());
+    Get.put<DispatchJobsController>(_Jobs());
+
+    await tester.pumpWidget(const GetMaterialApp(home: DispatchJobsPage()));
+    await tester.pump(const Duration(milliseconds: 500));
+
+    expect(find.textContaining('Location accuracy is off'), findsOneWidget);
+    expect(find.text('Enable'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 1));
   });
 }

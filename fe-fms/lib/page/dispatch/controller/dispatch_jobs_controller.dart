@@ -404,8 +404,9 @@ class DispatchJobsController extends GetxController
   /// Android's "turn on location" dialog was declined. Asking for a fresh fix
   /// opens that dialog again every time, and the tracker asks every 10 s, so
   /// from here on only the rider's own ask (recenter) requests one. Not reset
-  /// on resume: the dialog itself pauses and resumes the app.
-  bool locationPromptDeclined = false;
+  /// on resume: the dialog itself pauses and resumes the app. Observable: the
+  /// map says so, since nothing else explains the missing position.
+  final RxBool locationPromptDeclined = false.obs;
 
   /// A fresh GPS fix, or a [TimeoutException] after [limit]. The limit is
   /// ours, not the plugin's: the plugin stops listening when its own runs
@@ -416,7 +417,9 @@ class DispatchJobsController extends GetxController
       locationSettings: LocationSettings(accuracy: accuracy),
     );
     ask.then((_) {}, onError: (Object e) {
-      if (e is LocationServiceDisabledException) locationPromptDeclined = true;
+      if (e is LocationServiceDisabledException) {
+        locationPromptDeclined.value = true;
+      }
     });
     return ask.timeout(limit);
   }
@@ -453,12 +456,12 @@ class DispatchJobsController extends GetxController
         }
       }
       // After a decline only the rider's own ask (recenter) tries again.
-      if (!locationPromptDeclined || (force && !silent)) {
+      if (!locationPromptDeclined.value || (force && !silent)) {
         final fresh = await freshFix(
           LocationAccuracy.medium,
           const Duration(seconds: 6),
         );
-        locationPromptDeclined = false;
+        locationPromptDeclined.value = false;
         riderPos.value = GeoPoint(fresh.latitude, fresh.longitude);
         _updateHeading(fresh);
       }
