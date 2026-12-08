@@ -90,12 +90,14 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
     DispatchFinishJobPage.isOpen = true;
     // Submit button reacts to meter input live (notes don't gate submit).
     _meterCtrl.addListener(_onMeterChanged);
+    _notesCtrl.addListener(_saveDraft);
     _restoreDraft();
   }
 
-  /// Android may kill the app while the camera or gallery is up (#78). The
-  /// form is saved before the picker opens and put back here on the next
-  /// open, plus the capture image_picker kept for us.
+  /// Android may kill the app while it is in the background, most often
+  /// while the camera or gallery is up (#78). The draft is the form as it
+  /// stands: saved on every change, and put back here on the next open,
+  /// plus the capture image_picker kept for us.
   Future<void> _saveDraft() => DispatchFinishDraft(
         jobId: widget.jobId,
         photoPaths: [for (final f in _photos) f.path],
@@ -106,40 +108,56 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
   Future<void> _restoreDraft() async {
     final draft = await DispatchFinishDraft.load();
     if (draft == null || draft.jobId != widget.jobId) return;
-    _photos.addAll(draft.photoPaths.map(File.new).where((f) => f.existsSync()));
+    // Counted, so the banner never claims a photo that did not come back.
+    var lostPhotos = 0;
+    for (final path in draft.photoPaths) {
+      final file = File(path);
+      file.existsSync() ? _photos.add(file) : lostPhotos++;
+    }
     _meterCtrl.text = draft.meter;
     _notesCtrl.text = draft.notes;
     if (!mounted) return;
     // The form first; the lost capture follows once the plugin answers.
     setState(() {});
-    var message = 'Your photos and notes were restored.';
     try {
       final lost = await _picker.retrieveLostData();
       for (final x in lost.files ?? const <XFile>[]) {
         if (_photos.length >= DispatchConstants.maxPhotos) break;
-        await _maybeAdd(File(x.path));
+        var added = false;
+        try {
+          added = await _maybeAdd(File(x.path), quiet: true);
+        } on FileSystemException {
+          // The capture was cleared from the cache before we got to it.
+        }
+        if (!added) lostPhotos++;
       }
-      if (lost.exception != null) {
-        message = 'Your photos and notes were restored, but the last photo '
-            'was lost. Please take it again.';
-      }
+      if (lost.exception != null) lostPhotos++;
     } catch (_) {
       // Not Android, or nothing kept — the draft alone is still worth having.
     }
     if (!mounted) return;
     setState(() {});
-    _notices.info(message);
+    unawaited(_saveDraft());
+    _notices.info(switch (lostPhotos) {
+      0 => 'Your photos and notes were restored.',
+      1 => 'Your notes were restored, but 1 photo was lost. '
+          'Please take it again.',
+      _ => 'Your notes were restored, but $lostPhotos photos were lost. '
+          'Please take them again.',
+    });
   }
 
   void _onMeterChanged() {
     if (!mounted) return;
     setState(() {});
+    _saveDraft();
   }
 
   @override
   void dispose() {
     DispatchFinishJobPage.isOpen = false;
     _meterCtrl.removeListener(_onMeterChanged);
+    _notesCtrl.removeListener(_saveDraft);
     _notesCtrl.dispose();
     _meterCtrl.dispose();
     // Submit, Discard or an empty Back all end here: the draft is done with.
@@ -185,16 +203,21 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
     }
   }
 
-  Future<void> _maybeAdd(File file) async {
+  /// Adds [file] unless it is over the size limit; says why unless [quiet].
+  /// Returns whether it was added.
+  Future<bool> _maybeAdd(File file, {bool quiet = false}) async {
     final size = file.lengthSync();
     if (size > DispatchConstants.maxPhotoBytes) {
-      _notices.info(
-        '${file.uri.pathSegments.last} is over '
-        '${(DispatchConstants.maxPhotoBytes / 1024 / 1024).toStringAsFixed(0)} MB.',
-      );
-      return;
+      if (!quiet) {
+        _notices.info(
+          '${file.uri.pathSegments.last} is over '
+          '${(DispatchConstants.maxPhotoBytes / 1024 / 1024).toStringAsFixed(0)} MB.',
+        );
+      }
+      return false;
     }
     _photos.add(file);
+    return true;
   }
 
   Future<void> _submit() async {
@@ -254,7 +277,10 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
               const _SectionLabel('Proof of work'),
               _PhotoGrid(
                 photos: _photos,
-                onRemove: (f) => setState(() => _photos.remove(f)),
+                onRemove: (f) {
+                  setState(() => _photos.remove(f));
+                  _saveDraft();
+                },
               ),
               const SizedBox(height: 12),
               Row(

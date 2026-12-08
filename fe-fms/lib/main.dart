@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:get/get.dart';
 import 'package:fms/core/database/offline_database.dart';
 import 'package:fms/core/services/connectivity_service.dart';
+import 'package:fms/core/services/startup_steps.dart';
 import 'package:fms/core/services/sync_service.dart';
 import 'package:fms/core/theme/app_theme.dart';
 import 'package:fms/core/theme/motion.dart';
@@ -89,41 +90,41 @@ void main() async {
 /// The offline database, connectivity, sync queues, push and GPS pings —
 /// nothing the first frame needs. Order matters: SyncService listens to
 /// ConnectivityService + auth state, PositionService listens to auth + jobs.
-Future<void> _initServices() async {
-  // Initialize SQLite database
-  await OfflineDatabase.instance.database;
+Future<void> _initServices() => runStartupSteps({
+      'offline database': () => OfflineDatabase.instance.database,
 
-  // Initialize ConnectivityService (permanent GetxService)
-  await Get.putAsync<ConnectivityService>(
-    () => ConnectivityService().init(),
-    permanent: true,
-  );
+      'connectivity': () => Get.putAsync<ConnectivityService>(
+            () => ConnectivityService().init(),
+            permanent: true,
+          ),
 
-  // Initialize SyncService (permanent GetxService, depends on ConnectivityService)
-  await Get.putAsync<SyncService>(
-    () => SyncService().init(),
-    permanent: true,
-  );
+      // Depends on ConnectivityService.
+      'two-wheels sync': () => Get.putAsync<SyncService>(
+            () => SyncService().init(),
+            permanent: true,
+          ),
 
-  // Dispatch services (FCM token refresh, offline queue drain, GPS pings).
-  // Order matters: SyncService listens to ConnectivityService + auth state,
-  // PositionService listens to auth + jobs.
-  await Get.find<DispatchSyncService>().init();
-  await Get.putAsync<DispatchFcmService>(
-    () => DispatchFcmService().init(),
-    permanent: true,
-  );
-  await Get.putAsync<DispatchPositionService>(
-    () => DispatchPositionService().init(),
-    permanent: true,
-  );
+      // Dispatch services (FCM token refresh, offline queue drain, GPS
+      // pings). The sync service listens to ConnectivityService + auth
+      // state, the position service to auth + jobs.
+      'dispatch sync': () => Get.find<DispatchSyncService>().init(),
+      'dispatch push': () => Get.putAsync<DispatchFcmService>(
+            () => DispatchFcmService().init(),
+            permanent: true,
+          ),
+      'dispatch position': () => Get.putAsync<DispatchPositionService>(
+            () => DispatchPositionService().init(),
+            permanent: true,
+          ),
 
-  // Both sessions kick a sync when restored; one restored before its sync
-  // service came up found nothing to kick, so kick it here.
-  if (Get.find<AuthController>().isAuthenticated.value) {
-    Get.find<SyncService>().syncAll();
-  }
-}
+      // Both sessions kick a sync when restored; one restored before its
+      // sync service came up found nothing to kick, so kick it here.
+      'first two-wheels sync': () async {
+        if (Get.find<AuthController>().isAuthenticated.value) {
+          Get.find<SyncService>().syncAll();
+        }
+      },
+    });
 
 // Built once and reused — avoids reallocating ThemeData on every theme swap.
 final ThemeData _lightTheme = AppTheme.light();

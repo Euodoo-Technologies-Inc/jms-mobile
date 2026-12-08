@@ -8,6 +8,7 @@ import '../../../core/widgets/detail_widgets.dart';
 import '../../../data/dispatch/datasource/dispatch_jobs_datasource.dart';
 import '../../../data/dispatch/models/dispatch_job_model.dart';
 import '../controller/dispatch_jobs_controller.dart';
+import '../service/dispatch_notice_service.dart';
 import '../widget/dispatch_external_status_pill.dart';
 import '../widget/dispatch_job_status.dart';
 
@@ -46,6 +47,13 @@ class _DispatchJobHistoryPageState extends State<DispatchJobHistoryPage> {
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = userMessage(e));
+      // The error view only shows on an empty list; with a held list the
+      // failure would otherwise pass unnoticed.
+      if (_jobs.isNotEmpty) {
+        Get.find<DispatchNoticeController>().info(
+          "Couldn't refresh the history. Showing the last loaded list.",
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -242,6 +250,14 @@ class _DispatchJobHistoryDetailPageState
     } catch (e) {
       if (!mounted) return;
       setState(() => _error = userMessage(e));
+      // Same here: the list's copy is on screen, without the photos and
+      // ORMECO sections only the full record has.
+      if (_job != null) {
+        Get.find<DispatchNoticeController>().info(
+          "Couldn't load the full record. Photos and some details may be "
+          'missing.',
+        );
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }
