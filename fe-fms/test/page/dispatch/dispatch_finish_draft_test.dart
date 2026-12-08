@@ -157,6 +157,16 @@ void main() {
     expect(draft?.photoPaths, [photo1.path]);
   });
 
+  // On its own: typing the notes afterwards would save the meter number too.
+  testWidgets('a meter number typed with nothing else is in the draft',
+      (tester) async {
+    await pumpFinish(tester, _FakePicker());
+    await tester.enterText(find.byType(TextField).first, 'MTR-011');
+    await tester.pump();
+
+    expect((await DispatchFinishDraft.load())?.meter, 'MTR-011');
+  });
+
   testWidgets('a removed photo leaves the draft too', (tester) async {
     await pumpFinish(tester, _FakePicker(picked: XFile(photo1.path)));
     await tester.enterText(find.byType(TextField).first, 'MTR-010');
