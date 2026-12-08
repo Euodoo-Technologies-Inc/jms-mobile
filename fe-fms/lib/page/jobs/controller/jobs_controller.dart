@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:internet_connection_checker/internet_connection_checker.dart';
 import 'package:get/get.dart';
 import 'package:fms/core/utils/user_message.dart';
 import 'package:image_picker/image_picker.dart';
@@ -70,23 +71,37 @@ class JobsController extends GetxController
     TraxrootAuthDatasource(),
   );
 
-  ConnectivityService get _connectivityService => Get.find<ConnectivityService>();
+  /// Asks the network directly. Used until [ConnectivityService] is up: it
+  /// starts after the first frame (#62), and a restored session can open the
+  /// Jobs tab before that.
+  @visibleForTesting
+  Future<bool> Function() probeConnection =
+      () => InternetConnectionChecker().hasConnection;
+
+  ConnectivityService? get _connectivityService =>
+      Get.isRegistered<ConnectivityService>()
+          ? Get.find<ConnectivityService>()
+          : null;
 
   final OfflineQueueRepository _offlineQueueRepo = OfflineQueueRepository();
   final JobCacheRepository _jobCacheRepo = JobCacheRepository();
   final RxList<OfflineQueueItem> pendingQueueItems = <OfflineQueueItem>[].obs;
 
   /// Reads the reactive connectivity state (instant, no network call).
-  bool get _isOnline => _connectivityService.isConnected.value;
+  /// Offline while the service is not up yet: an action taken then is
+  /// queued, and synced once it is.
+  bool get _isOnline => _connectivityService?.isConnected.value ?? false;
 
   /// Safely checks connectivity — prefers the reactive value but falls back
   /// to an async check. Returns false on any error instead of throwing.
   Future<bool> _checkConnectivity() async {
-    // Fast path: reactive value is already known
-    if (!_isOnline) return false;
-    // Double-check with async call, but catch socket errors
+    final service = _connectivityService;
     try {
-      return await _connectivityService.hasConnection;
+      if (service == null) return await probeConnection();
+      // Fast path: reactive value is already known
+      if (!service.isConnected.value) return false;
+      // Double-check with async call, but catch socket errors
+      return await service.hasConnection;
     } catch (_) {
       return false;
     }
