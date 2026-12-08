@@ -161,11 +161,16 @@ class DispatchJobsController extends GetxController
 
   Worker? _jobsWorker;
 
+  /// Completes once the cached job list (if any) is in [jobs], so a page can
+  /// decide on the list the app holds instead of on an empty one.
+  Future<void> cacheLoaded = Future.value();
+
   @override
   void onInit() {
     super.onInit();
     WidgetsBinding.instance.addObserver(this);
-    _loadCache().then((_) => refreshToday());
+    cacheLoaded = _loadCache();
+    cacheLoaded.then((_) => refreshToday());
     _startPolling();
     _startRiderTracking();
 

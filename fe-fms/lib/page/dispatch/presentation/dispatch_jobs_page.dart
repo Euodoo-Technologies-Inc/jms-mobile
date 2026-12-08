@@ -174,10 +174,22 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
 
   /// A Finish form saved before the camera or gallery means Android killed
   /// the app mid-pick (#78): put the crew back on it instead of the map.
+  /// Only for a job the rider is still on, going by the list the app holds:
+  /// a draft left by an app swiped away mid-finish must not open a form for
+  /// a job that has since been finished, reassigned or moved to another day.
   Future<void> _reopenFinishDraft() async {
     final draft = await DispatchFinishDraft.load();
     if (draft == null || !mounted) return;
-    unawaited(Get.to(() => DispatchFinishJobPage(jobId: draft.jobId)));
+    await _jobsCtrl.cacheLoaded;
+    if (!mounted) return;
+    final job = _jobsCtrl.jobs.firstWhereOrNull((j) => j.id == draft.jobId);
+    if (job != null && job.isOnTheWay) {
+      unawaited(Get.to(() => DispatchFinishJobPage(jobId: draft.jobId)));
+    } else if (_jobsCtrl.lastFetchedAt.value != null) {
+      unawaited(DispatchFinishDraft.clear());
+    }
+    // No list at all yet (first run, offline): the draft is kept, and
+    // opening Finish for that job restores it.
   }
 
   /// Asks for location once when the map opens and keeps [_locationOff] in
