@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only (this file replaces the one in src/main for them):
+     plain HTTP to any host, so a phone on the office Wi-Fi can reach a
+     backend on a dev machine's LAN address. Release builds keep the HTTPS-only
+     rules in src/main. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

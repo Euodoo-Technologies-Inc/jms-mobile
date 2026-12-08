@@ -13,6 +13,7 @@ import 'package:fms/data/datasource/auth_remote_datasource.dart';
 import 'package:fms/data/datasource/firebase_messanging_remote_datasource.dart';
 import 'package:fms/data/datasource/traxroot_datasource.dart';
 import 'package:fms/data/repository/job_cache_repository.dart';
+import 'package:fms/page/dispatch/controller/dispatch_auth_controller.dart';
 import 'package:fms/data/repository/offline_queue_repository.dart';
 import 'package:fms/data/models/traxroot_driver_model.dart';
 import 'package:fms/data/models/traxroot_geozone_model.dart';
@@ -255,10 +256,20 @@ class AuthController extends GetxController {
     }
   }
 
+  /// Deletes this device's push token. Replaceable so tests need no Firebase.
+  @visibleForTesting
+  Future<void> Function() deleteFcmToken =
+      () => FirebaseMessaging.instance.deleteToken();
+
   Future<void> _logout() async {
-    // Clear FCM token so device stops receiving notifications
+    // Clear FCM token so device stops receiving notifications — unless a
+    // four-wheels session is signed in on this device: it uses the same
+    // token, and deleting it would silently stop that session's job pushes.
+    // The server forgets the two-wheels user's copy at logout either way.
     try {
-      await FirebaseMessaging.instance.deleteToken();
+      final fourWheelsSignedIn = Get.isRegistered<DispatchAuthController>() &&
+          Get.find<DispatchAuthController>().isAuthenticated.value;
+      if (!fourWheelsSignedIn) await deleteFcmToken();
       FirebaseMessangingRemoteDatasource().reset();
     } catch (_) {}
 

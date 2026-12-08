@@ -128,8 +128,8 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
     // A driver may only have one job in progress at a time. When viewing an
     // open (not-yet-accepted) job while another job is already ongoing, the
     // Start action is blocked.
-    final bool blockStartForOngoing = !isOngoing &&
-        (_jobsController.ongoingJobsResponse.value?.data?.isNotEmpty ?? false);
+    final bool blockStartForOngoing =
+        !isOngoing && _jobsController.hasJobInProgress;
 
     const sectionSpacing = 22.0;
     return DetailScaffold(
@@ -460,9 +460,7 @@ class _JobDetailsPageState extends State<JobDetailsPage> {
   /// Starts the job, changing its status to ongoing.
   Future<void> _startJob(BuildContext context) async {
     // Safety net: a driver can only have one job in progress at a time.
-    final hasOngoing =
-        _jobsController.ongoingJobsResponse.value?.data?.isNotEmpty ?? false;
-    if (hasOngoing) {
+    if (_jobsController.hasJobInProgress) {
       AppFeedback.error('Finish your ongoing job before accepting another.');
       return;
     }

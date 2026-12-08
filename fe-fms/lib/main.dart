@@ -72,6 +72,12 @@ void main() async {
   // App-wide transient-notice banner controller (dispatch surface).
   Get.put<DispatchNoticeController>(DispatchNoticeController(), permanent: true);
 
+  // Registered before the first frame, started in [_initServices]: the map
+  // decides once, when it builds, whether to show the pending-sync badge,
+  // and a restored session builds it before the services below are up. The
+  // queue itself needs nothing they provide.
+  Get.put<DispatchSyncService>(DispatchSyncService(), permanent: true);
+
   runApp(const MyApp());
 
   // Only now the rest: the first frame (the spinner, then the login or map
@@ -102,10 +108,7 @@ Future<void> _initServices() async {
   // Dispatch services (FCM token refresh, offline queue drain, GPS pings).
   // Order matters: SyncService listens to ConnectivityService + auth state,
   // PositionService listens to auth + jobs.
-  await Get.putAsync<DispatchSyncService>(
-    () => DispatchSyncService().init(),
-    permanent: true,
-  );
+  await Get.find<DispatchSyncService>().init();
   await Get.putAsync<DispatchFcmService>(
     () => DispatchFcmService().init(),
     permanent: true,

@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fms/core/dispatch/dispatch_finish_draft.dart';
 import 'package:fms/core/theme/theme_controller.dart';
+import 'package:fms/data/dispatch/models/dispatch_job_model.dart';
 import 'package:fms/page/dispatch/controller/dispatch_jobs_controller.dart';
 import 'package:fms/page/dispatch/presentation/dispatch_finish_job_page.dart';
 import 'package:fms/page/dispatch/presentation/dispatch_jobs_page.dart';
@@ -143,6 +144,7 @@ void main() {
       (tester) async {
     final jobs = Get.put<DispatchJobsController>(_FakeJobsController());
     jobs.lastFetchedAt.value = DateTime.now();
+    jobs.jobs.assignAll([DispatchJob(id: 7, jobName: 'Reconnection', status: 1)]);
     await DispatchFinishDraft(jobId: 7, photoPaths: [photo1.path]).save();
 
     await tester.pumpWidget(const GetMaterialApp(home: DispatchJobsPage()));
@@ -154,6 +156,25 @@ void main() {
     expect(find.text('1/5 photos'), findsOneWidget);
 
     // Unmount the map so its tile timers don't count as pending.
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(milliseconds: 1));
+  });
+
+  testWidgets(
+      'a draft for a job that is no longer the rider\'s is dropped, not '
+      'reopened', (tester) async {
+    // The app was swiped away mid-finish; by the next day the dispatcher has
+    // reassigned the job, so it is not on this rider's list any more.
+    final jobs = Get.put<DispatchJobsController>(_FakeJobsController());
+    jobs.lastFetchedAt.value = DateTime.now();
+    await DispatchFinishDraft(jobId: 7, photoPaths: [photo1.path]).save();
+
+    await tester.pumpWidget(const GetMaterialApp(home: DispatchJobsPage()));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DispatchFinishJobPage), findsNothing);
+    expect(await DispatchFinishDraft.load(), isNull);
+
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(milliseconds: 1));
   });

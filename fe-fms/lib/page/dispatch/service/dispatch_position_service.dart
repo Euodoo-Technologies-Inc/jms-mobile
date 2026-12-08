@@ -59,7 +59,10 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
     // Watch first: the watcher is what notices a job going on-the-way, so it
     // must be bound before any job is active, not only once one is.
     _ensureJobsWatcher();
-    final shouldRun = _foreground && _vehicleMissing == false && _hasActiveJob();
+    final shouldRun = _foreground &&
+        _vehicleMissing == false &&
+        _signedIn() &&
+        _hasActiveJob();
     if (shouldRun) {
       _ensureRunning();
     } else {
@@ -81,6 +84,12 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
     if (jobs != null) _jobsWorker = ever(jobs.jobs, (_) => _reevaluate());
   }
 
+  /// Sign-out flips this before the jobs controller is deleted, so the jobs
+  /// alone would keep the pings going for a session that has ended.
+  bool _signedIn() =>
+      Get.isRegistered<DispatchAuthController>() &&
+      Get.find<DispatchAuthController>().isAuthenticated.value;
+
   bool _hasActiveJob() {
     if (!Get.isRegistered<DispatchJobsController>()) return false;
     final jobs = Get.find<DispatchJobsController>();
@@ -100,6 +109,13 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
 
   Future<void> _tick() async {
     if (_vehicleMissing) return;
+    // The rider said no to Android's "turn on location" dialog; a fresh fix
+    // would open it again on every ping. The jobs controller owns that
+    // answer and clears it when the rider asks for their position.
+    final jobs = Get.isRegistered<DispatchJobsController>()
+        ? Get.find<DispatchJobsController>()
+        : null;
+    if (jobs?.locationPromptDeclined ?? false) return;
 
     try {
       final permission = await _ensurePermission();
@@ -116,6 +132,8 @@ class DispatchPositionService extends GetxService with WidgetsBindingObserver {
         lng: position.longitude,
         recordedAt: position.timestamp,
       );
+    } on LocationServiceDisabledException {
+      jobs?.locationPromptDeclined = true;
     } on DispatchApiException catch (e) {
       if (e.statusCode == 404) {
         // No MasterVehicle linked — stop polling for the session.

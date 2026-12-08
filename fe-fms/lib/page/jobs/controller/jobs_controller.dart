@@ -49,6 +49,12 @@ class JobsController extends GetxController
   final Rx<ongoing.GetJobOngoingResponseModel?> ongoingJobsResponse =
       Rx<ongoing.GetJobOngoingResponseModel?>(null);
 
+  /// True when the rider has a job actually in progress (status 1), which is
+  /// what the server refuses a second job for. A job only rescheduled to a
+  /// later date (status 3) sits in the same list and must not block the rest.
+  bool get hasJobInProgress =>
+      ongoingJobsResponse.value?.data?.any((j) => j.status == 1) ?? false;
+
   final RxMap<int, DateTime> rescheduledJobs = <int, DateTime>{}.obs;
   late TabController tabController;
 

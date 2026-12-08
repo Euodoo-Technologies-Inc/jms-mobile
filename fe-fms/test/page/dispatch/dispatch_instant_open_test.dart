@@ -70,6 +70,23 @@ void main() {
     expect(find.text('STOP 3'), findsNothing);
   });
 
+  testWidgets('a job with no route order never repeats another stop number',
+      (tester) async {
+    // Stop 1 was finished offline, so the server has not renumbered yet.
+    jobs.jobs.assignAll([
+      DispatchJob(id: 1, jobName: 'First', status: 2, routeOrder: 1),
+      DispatchJob(id: 2, jobName: 'Second', routeOrder: 2),
+      DispatchJob(id: 3, jobName: 'Third', routeOrder: 3),
+      DispatchJob(id: 4, jobName: 'Unordered'),
+    ]);
+    await tester.pumpWidget(
+        const GetMaterialApp(home: DispatchJobsOverviewPage()));
+
+    expect(find.text('STOP 2'), findsOneWidget);
+    expect(find.text('STOP 3'), findsOneWidget);
+    expect(find.text('STOP 4'), findsOneWidget);
+  });
+
   testWidgets('job list shows loaded jobs on the first frame, no spinner',
       (tester) async {
     jobs.jobs.assignAll([
