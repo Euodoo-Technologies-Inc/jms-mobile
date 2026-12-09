@@ -21,7 +21,10 @@ import 'dispatch_jobs_controller.dart';
 /// Owns the dispatch session: bearer token, rider/company profile, and the
 /// terminal 401 / 403-disabled state. Independent of the legacy AuthController.
 class DispatchAuthController extends GetxController {
-  final DispatchAuthDatasource _auth = DispatchAuthDatasource();
+  DispatchAuthController({DispatchAuthDatasource? datasource})
+      : _auth = datasource ?? DispatchAuthDatasource();
+
+  final DispatchAuthDatasource _auth;
 
   final RxBool isLoading = false.obs;
   final RxBool isAuthenticated = false.obs;
@@ -68,17 +71,7 @@ class DispatchAuthController extends GetxController {
 
       // Validate against /me in the background.
       try {
-        final me = await _auth.me();
-        rider.value = me.rider;
-        company.value = me.company;
-        await prefs.setString(
-            DispatchConstants.prefRider, jsonEncode(me.rider.toJson()));
-        if (me.company != null) {
-          await prefs.setString(DispatchConstants.prefCompany,
-              jsonEncode(me.company!.toJson()));
-        } else {
-          await prefs.remove(DispatchConstants.prefCompany);
-        }
+        await _refreshMe();
       } on DispatchApiException catch (e) {
         if (e.isUnauthorized) {
           await _wipe();
@@ -110,14 +103,7 @@ class DispatchAuthController extends GetxController {
       await _persistAuth(result.token, result.rider, null);
       // Refresh /me to pull company info; non-fatal if it fails.
       try {
-        final me = await _auth.me();
-        rider.value = me.rider;
-        company.value = me.company;
-        final prefs = await SharedPreferences.getInstance();
-        if (me.company != null) {
-          await prefs.setString(DispatchConstants.prefCompany,
-              jsonEncode(me.company!.toJson()));
-        }
+        await _refreshMe();
       } catch (_) {}
     } finally {
       isLoading.value = false;
@@ -142,17 +128,28 @@ class DispatchAuthController extends GetxController {
       );
       await _persistAuth(result.token, result.rider, null);
       try {
-        final me = await _auth.me();
-        rider.value = me.rider;
-        company.value = me.company;
-        final prefs = await SharedPreferences.getInstance();
-        if (me.company != null) {
-          await prefs.setString(DispatchConstants.prefCompany,
-              jsonEncode(me.company!.toJson()));
-        }
+        await _refreshMe();
       } catch (_) {}
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// Fetches `/me` and keeps it, in memory and saved: it is the only answer
+  /// with the rider's vehicle and company, and an offline cold start shows
+  /// the saved copy.
+  Future<void> _refreshMe() async {
+    final me = await _auth.me();
+    rider.value = me.rider;
+    company.value = me.company;
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+        DispatchConstants.prefRider, jsonEncode(me.rider.toJson()));
+    if (me.company != null) {
+      await prefs.setString(
+          DispatchConstants.prefCompany, jsonEncode(me.company!.toJson()));
+    } else {
+      await prefs.remove(DispatchConstants.prefCompany);
     }
   }
 

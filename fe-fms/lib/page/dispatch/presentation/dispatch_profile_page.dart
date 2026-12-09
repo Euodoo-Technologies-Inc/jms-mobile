@@ -65,7 +65,9 @@ class DispatchProfilePage extends StatelessWidget {
                         ),
                         const SizedBox(height: 22),
                       ],
-                      if (rider != null) ...[
+                      // Only once the server has said: sign-in alone does
+                      // not tell, and "none" would then be a guess.
+                      if (rider != null && rider.vehicleKnown) ...[
                         const ProfileSectionLabel('Vehicle'),
                         ProfileInfoRow(
                           icon: Icons.local_shipping_outlined,

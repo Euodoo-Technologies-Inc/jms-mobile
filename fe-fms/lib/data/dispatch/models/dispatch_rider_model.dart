@@ -9,8 +9,9 @@ class DispatchRider {
     this.license,
     this.riderId,
     this.vehicleName,
+    bool vehicleKnown = false,
     this.externalSource,
-  });
+  }) : vehicleKnown = vehicleKnown || vehicleName != null;
 
   final int userId;
   final String phone;
@@ -22,6 +23,10 @@ class DispatchRider {
   /// From `/me` only (older backends and login omit them).
   final int? riderId;
   final String? vehicleName;
+
+  /// False while only sign-in has answered: a null [vehicleName] then means
+  /// "not told yet", not "none paired". `/me` always sends the vehicle key.
+  final bool vehicleKnown;
 
   /// `ormeco_mcs` for an ORMECO crew, null for our own riders.
   final String? externalSource;
@@ -37,6 +42,8 @@ class DispatchRider {
       riderId: (json['rider_id'] as num?)?.toInt(),
       vehicleName: json['vehicle_name']?.toString() ??
           (json['vehicle'] is Map ? json['vehicle']['vehicle_name']?.toString() : null),
+      vehicleKnown:
+          json.containsKey('vehicle') || json.containsKey('vehicle_name'),
       externalSource: json['external_source']?.toString(),
     );
   }
@@ -49,7 +56,7 @@ class DispatchRider {
         if (category != null) 'category': category,
         if (license != null) 'license': license,
         if (riderId != null) 'rider_id': riderId,
-        if (vehicleName != null) 'vehicle_name': vehicleName,
+        if (vehicleKnown) 'vehicle_name': vehicleName,
         if (externalSource != null) 'external_source': externalSource,
       };
 }
