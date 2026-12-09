@@ -90,7 +90,7 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
     DispatchFinishJobPage.isOpen = true;
     // Submit button reacts to meter input live (notes don't gate submit).
     _meterCtrl.addListener(_onMeterChanged);
-    _notesCtrl.addListener(_saveDraft);
+    _notesCtrl.addListener(_saveTyped);
     _restoreDraft();
   }
 
@@ -150,6 +150,17 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
   void _onMeterChanged() {
     if (!mounted) return;
     setState(() {});
+    _saveTyped();
+  }
+
+  /// A text field notifies for a tap (focus, cursor) as it does for typing;
+  /// only a change of text is worth a save. An empty draft would reopen this
+  /// form at the next start and announce a restore of nothing.
+  String _typed = '\n';
+  void _saveTyped() {
+    final typed = '${_meterCtrl.text}\n${_notesCtrl.text}';
+    if (typed == _typed) return;
+    _typed = typed;
     _saveDraft();
   }
 
@@ -157,7 +168,7 @@ class _DispatchFinishJobPageState extends State<DispatchFinishJobPage> {
   void dispose() {
     DispatchFinishJobPage.isOpen = false;
     _meterCtrl.removeListener(_onMeterChanged);
-    _notesCtrl.removeListener(_saveDraft);
+    _notesCtrl.removeListener(_saveTyped);
     _notesCtrl.dispose();
     _meterCtrl.dispose();
     // Submit, Discard or an empty Back all end here: the draft is done with.

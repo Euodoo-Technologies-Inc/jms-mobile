@@ -165,3 +165,23 @@ class DispatchJob {
     );
   }
 }
+
+/// The stop number shown for [job], given the rider's [open] (unfinished)
+/// jobs: its route order, or, for a job without one, numbered on from the
+/// highest route order among them. Its position alone can repeat a route
+/// order once finished stops are hidden.
+int dispatchStopNumber(DispatchJob job, Iterable<DispatchJob> open) {
+  final order = job.routeOrder;
+  if (order != null) return order;
+  var last = 0, position = 0, found = false;
+  for (final j in open) {
+    final o = j.routeOrder;
+    if (o != null) {
+      if (o > last) last = o;
+    } else if (!found) {
+      position++;
+      found = j.id == job.id;
+    }
+  }
+  return last + position;
+}
