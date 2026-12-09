@@ -827,8 +827,10 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
               position: _panelSlide,
               child: IgnorePointer(
                 ignoring: !isFocused,
+                // One panel for whichever job is focused: going straight
+                // from one job to another resizes it in place. A panel per
+                // job popped in at the cards' height and then jumped.
                 child: _FocusedJobPanel(
-                key: ValueKey('panel_${panelJob.id}'),
                 job: panelJob,
                 stopNumber: dispatchStopNumber(panelJob, jobs),
                 etaMeters: _jobsCtrl.etaMeters.value,
@@ -1216,7 +1218,6 @@ class _StopNumber extends StatelessWidget {
 
 class _FocusedJobPanel extends StatefulWidget {
   const _FocusedJobPanel({
-    super.key,
     required this.job,
     required this.stopNumber,
     required this.etaMeters,
@@ -1270,6 +1271,10 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
   /// Key on the scrollable content column — its laid-out height is what the
   /// panel sizes itself to, so everything is visible without scrolling.
   final GlobalKey _contentKey = GlobalKey();
+
+  /// Key on the stop/name/✕ row, which is pinned above the scrolling content
+  /// and so measured apart from it.
+  final GlobalKey _headerKey = GlobalKey();
 
   /// Key on the pill/distance row — the last row of the summary block. Its
   /// bottom edge (relative to the content column) is the peek height.
@@ -1391,18 +1396,25 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
     var target = _kPanelMidFrac;
     double frac(double contentH) =>
         (_handleHeight + contentH + mq.padding.bottom) / screenH;
+    final header = _headerKey.currentContext?.findRenderObject();
     final content = _contentKey.currentContext?.findRenderObject();
     final pillRow = _pillRowKey.currentContext?.findRenderObject();
-    if (screenH > 0 && content is RenderBox && pillRow is RenderBox) {
+    if (screenH > 0 &&
+        header is RenderBox &&
+        content is RenderBox &&
+        pillRow is RenderBox) {
+      final headerH = header.size.height;
       // Peek: down to the pill row's bottom edge plus the 16 gap under it —
       // the next caption starts exactly at the panel's edge, so no slack.
-      final summaryH = pillRow
-          .localToGlobal(Offset(0, pillRow.size.height), ancestor: content)
-          .dy;
+      final summaryH = headerH +
+          pillRow
+              .localToGlobal(Offset(0, pillRow.size.height), ancestor: content)
+              .dy;
       final peek = frac(summaryH + 16);
       _peekShowsSummary = peek <= _maxFrac;
       _peekFrac = peek.clamp(_minFrac, _maxFrac);
-      target = frac(content.size.height + 6).clamp(_peekFrac, _maxFrac);
+      target =
+          frac(headerH + content.size.height + 6).clamp(_peekFrac, _maxFrac);
     }
     // Capture whether the rider was sitting at the previous fit anchor
     // *before* we overwrite [_fitFrac] — otherwise the check below compares
@@ -1452,9 +1464,13 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
     final actionableChanged = !identical(oldJob, newJob) ||
         oldWidget.hasOtherActive != widget.hasOtherActive ||
         oldWidget.isNextInQueue != widget.isNextInQueue;
+    // Another job altogether starts as a newly opened panel does: from the
+    // top, at the height that shows all of it.
+    final otherJob = oldJob.id != newJob.id;
+    if (otherJob && _scroll.hasClients) _scroll.jumpTo(0);
     if (actionableChanged) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _openToFitContent(keepFracIfDragged: true),
+        (_) => _openToFitContent(keepFracIfDragged: !otherJob),
       );
     }
   }
@@ -1495,9 +1511,12 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
             ],
           ),
     ];
-    final timeline = [
+    // Apart from the schedule: a short note is not paired with a timestamp.
+    final notes = [
       for (final note in flaggedNotes)
         (label: note.label.toUpperCase(), value: note.value),
+    ];
+    final timeline = [
       if (job.scheduledArrival != null)
         (
           label: 'SCHEDULED',
@@ -1554,25 +1573,28 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                   ),
                 ),
               ),
-              // Content — header + detail. The panel measures this column
-              // (via [_contentKey]) and opens exactly tall enough to show all
-              // of it; it scrolls only when dragged shorter than its content
-              // — and not at all at the peek, which shows exactly the summary.
+              // Content — header + detail. The panel measures the header and
+              // the column under it (via [_headerKey] and [_contentKey]) and
+              // opens exactly tall enough to show all of it; it scrolls only
+              // when dragged shorter than its content — and not at all at the
+              // peek, which shows exactly the summary.
               Expanded(
-                child: SingleChildScrollView(
+                child: CustomScrollView(
                   controller: _scroll,
                   physics: _atPeek ? const NeverScrollableScrollPhysics() : null,
-                  child: Column(
-                    key: _contentKey,
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      // Header — mirrors the carousel card's header so the
-                      // card visually "becomes" the panel. The close button
-                      // sits on this row, centred on it; a long name wraps
-                      // before it. Right padding 6 so the ✕ glyph's edge
-                      // (12 in from its 48dp box) lands on the 18dp edge.
-                      Padding(
+                  slivers: [
+                    // Header — mirrors the carousel card's header so the
+                    // card visually "becomes" the panel. The close button
+                    // sits on this row, centred on it; a long name wraps
+                    // before it. Right padding 6 so the ✕ glyph's edge
+                    // (12 in from its 48dp box) lands on the 18dp edge.
+                    // Pinned: the content scrolls under it, so the way back
+                    // to the list never scrolls out of reach.
+                    PinnedHeaderSliver(
+                      child: Material(
+                        key: _headerKey,
+                        color: green,
+                        child: Padding(
                         padding: const EdgeInsets.fromLTRB(18, 0, 6, 0),
                         child: Row(
                           children: [
@@ -1614,7 +1636,15 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                             ),
                           ],
                         ),
+                        ),
                       ),
+                    ),
+                    SliverToBoxAdapter(
+                      child: Column(
+                    key: _contentKey,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
                       // Detail: one 18dp edge, 4dp from caption to value,
                       // 16dp between groups.
                       Padding(
@@ -1699,10 +1729,11 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                                 ],
                               ),
                             ),
-                            if (timeline.isNotEmpty) ...[
-                              const SizedBox(height: 16),
-                              _FieldGrid(timeline, caps: true),
-                            ],
+                            for (final group in [notes, timeline])
+                              if (group.isNotEmpty) ...[
+                                const SizedBox(height: 16),
+                                _FieldGrid(group, caps: true),
+                              ],
                           ],
                         ),
                       ),
@@ -1718,8 +1749,9 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                                 DispatchJobDetailSectionTile(
                                   // By heading, not by position: a flag can
                                   // drop a section, and the next one would
-                                  // take its slot and its open state.
-                                  key: ValueKey(section.heading),
+                                  // take its slot and its open state. By job
+                                  // too: the next job's starts closed.
+                                  key: ValueKey((job.id, section.heading)),
                                   section: section,
                                   onExpansionChanged: _refitAfterSectionToggle,
                                 ),
@@ -1743,7 +1775,9 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                         ),
                       ),
                     ],
-                  ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
             ],

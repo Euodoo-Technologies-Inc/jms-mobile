@@ -124,6 +124,38 @@ DispatchJob _threeSections({String? flag}) => DispatchJob.fromJson({
       ],
     });
 
+/// A job whose labels and values are short enough to sit two to a row in
+/// the test font. Remarks is one of ORMECO's notes.
+DispatchJob _shortFields({String? flag, String? scheduled}) =>
+    DispatchJob.fromJson({
+      'id': 908194,
+      'job_name': 'Disconnection',
+      'customer': 'PEDRO REYES',
+      'address': 'Brgy. Lalud, Calapan City',
+      'lat': 13.41,
+      'lng': 121.18,
+      'scheduled_arrival': scheduled,
+      'external_status': flag == null ? null : 'has_problem',
+      'external_status_label': flag,
+      'external_details': [
+        {
+          'heading': 'Detail',
+          'fields': [
+            for (final (label, value) in [
+              ('Account no', '0012'),
+              ('Meter no', '0034'),
+              ('Meter brand', 'EDMI'),
+              ('Pole no', '77'),
+              ('Action taken', 'Read the meter.\nSealed it.'),
+              ('Encoder', 'ADMIN'),
+              ('Remarks', 'CLOSED'),
+            ])
+              {'label': label, 'value': value},
+          ],
+        },
+      ],
+    });
+
 void main() {
   // A poll can change the job under an open panel.
   testWidgets('an expanded section does not hand its state to the next one '
@@ -154,6 +186,71 @@ void main() {
 
     expect(tester.getRect(find.byType(AnimatedContainer)).height,
         greaterThan(before));
+  });
+
+  // The same panel stays up when the rider goes straight from one job to
+  // another; what it kept for the first job must not carry over.
+  testWidgets('another job under the panel starts with its sections closed',
+      (tester) async {
+    await _pumpPanel(tester, _threeSections());
+    await tester.ensureVisible(find.text('Detail'));
+    await tester.tap(find.text('Detail'));
+    await tester.pumpAndSettle();
+    expect(find.text('Account no'), findsOneWidget);
+
+    await _pumpPanel(
+        tester, _shortFields(), null, 1, const Size(360, 780), false);
+
+    expect(find.text('PEDRO REYES'), findsOneWidget);
+    expect(find.text('Account no'), findsNothing,
+        reason: 'Detail was opened on the other job');
+  });
+
+  testWidgets('another job under a panel the rider dragged down opens to '
+      'show all of it', (tester) async {
+    await _pumpPanel(tester, _threeSections());
+    final peek = (await _dragToPeek(tester)).height;
+
+    await _pumpPanel(
+        tester, _shortFields(), null, 1, const Size(360, 780), false);
+
+    final panel = tester.getRect(find.byType(AnimatedContainer));
+    expect(panel.height, greaterThan(peek));
+    expect(tester.getRect(find.text('Accept job')).bottom,
+        lessThanOrEqualTo(panel.bottom));
+  });
+
+  testWidgets('another job under a scrolled panel starts from the top',
+      (tester) async {
+    // A short screen and 2x text: neither job fits, so the panel scrolls.
+    const screen = Size(360, 480);
+    await _pumpPanel(tester, _ormecoJob(), null, 2, screen);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    ScrollPosition position() => tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ))
+        .position;
+    expect(position().pixels, greaterThan(0));
+
+    await _pumpPanel(tester, _shortFields(), null, 2, screen, false);
+
+    expect(position().pixels, 0);
+  });
+
+  testWidgets('an opened panel shows everything: nothing is left to scroll',
+      (tester) async {
+    await _pumpPanel(tester);
+    final position = tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ))
+        .position;
+    expect(position.maxScrollExtent, 0);
+    expect(find.text('Navigate'), findsOneWidget);
   });
 
   // The map frames the route above the height the panel reports. A fresh
@@ -189,14 +286,71 @@ void main() {
     );
 
     await tester.drag(
-        find.byType(SingleChildScrollView), const Offset(0, -200));
+        find.byType(CustomScrollView), const Offset(0, -200));
     await tester.pumpAndSettle();
 
     final scroll = tester.state<ScrollableState>(find.descendant(
-      of: find.byType(SingleChildScrollView),
+      of: find.byType(CustomScrollView),
       matching: find.byType(Scrollable),
     ));
     expect(scroll.position.pixels, greaterThan(0));
+  });
+
+  // Dragged shorter than its content, or with a section open, the panel
+  // scrolls: the way back to the list must not scroll away with it.
+  testWidgets('the close button and the name stay put when the content '
+      'scrolls', (tester) async {
+    await _pumpPanel(tester);
+    await tester.ensureVisible(find.text('Detail'));
+    await tester.tap(find.text('Detail'));
+    await tester.pumpAndSettle();
+    final close = find.byTooltip('Back to list');
+    final name = find.text('JUAN DELA CRUZ');
+    final closeBefore = tester.getRect(close);
+    final nameBefore = tester.getRect(name);
+    final destination = tester.getRect(find.text('DESTINATION'));
+
+    await tester.drag(find.text('Detail'), const Offset(0, -200));
+    await tester.pumpAndSettle();
+
+    expect(tester.getRect(find.text('DESTINATION')).top,
+        lessThan(destination.top),
+        reason: 'the content did scroll');
+    expect(tester.getRect(close), closeBefore);
+    expect(tester.getRect(name), nameBefore);
+    // And it still closes: nothing scrolled over it takes the tap.
+    await tester.tap(close);
+    expect(tester.takeException(), isNull);
+  });
+
+  // ORMECO's notes on a flagged job are not part of the schedule. (Short
+  // texts: the test font is wide, and only what fits half the width pairs.)
+  testWidgets('a short note is not put beside a timestamp', (tester) async {
+    await _pumpPanel(
+        tester, _shortFields(flag: 'Has problem', scheduled: '9:30 AM'));
+    final note = tester.getRect(find.text('REMARKS'));
+    final scheduled = tester.getRect(find.text('SCHEDULED'));
+    expect(scheduled.top, greaterThan(note.bottom));
+    expect(scheduled.left, note.left, reason: 'each starts its own row');
+  });
+
+  // The rule chosen in #72: rows are filled in the mapper's order, so no
+  // short field sits beside a gap. Only a field that needs the width (here
+  // the two-line Action taken) takes a row alone.
+  testWidgets('detail fields fill rows two by two, in order', (tester) async {
+    await _pumpPanel(tester, _shortFields());
+    await tester.ensureVisible(find.text('Detail'));
+    await tester.tap(find.text('Detail'));
+    await tester.pumpAndSettle();
+    Rect at(String label) => tester.getRect(find.text(label));
+
+    expect(at('Meter no').top, at('Account no').top);
+    expect(at('Meter no').left, greaterThan(at('Account no').right));
+    expect(at('Meter brand').top, greaterThan(at('Account no').top));
+    expect(at('Pole no').top, at('Meter brand').top);
+    expect(at('Action taken').top, greaterThan(at('Meter brand').top));
+    expect(at('Encoder').top, greaterThan(at('Action taken').top));
+    expect(at('Encoder').left, at('Account no').left);
   });
 
   testWidgets('the close button is a full 48dp target', (tester) async {
@@ -338,11 +492,12 @@ void main() {
       (tester) async {
     await _pumpPanel(tester);
     await _dragToPeek(tester);
-    final name = find.text('JUAN DELA CRUZ');
-    final before = tester.getRect(name);
-    await tester.drag(name, const Offset(0, -200));
+    // The name row is pinned either way; the content under it is what moves.
+    final content = find.text('DESTINATION');
+    final before = tester.getRect(content);
+    await tester.drag(content, const Offset(0, -200));
     await tester.pumpAndSettle();
-    expect(tester.getRect(name), before);
+    expect(tester.getRect(content), before);
     // Opened again, it scrolls as before.
     await tester.tap(_handle);
     await tester.pumpAndSettle();
@@ -351,10 +506,10 @@ void main() {
     await tester.ensureVisible(find.text('Detail'));
     await tester.tap(find.text('Detail'));
     await tester.pumpAndSettle();
-    final opened = tester.getRect(name);
-    await tester.drag(name, const Offset(0, -200));
+    final opened = tester.getRect(content);
+    await tester.drag(content, const Offset(0, -200));
     await tester.pumpAndSettle();
-    expect(tester.getRect(name).top, lessThan(opened.top));
+    expect(tester.getRect(content).top, lessThan(opened.top));
   });
 
   testWidgets('the smallest size grows with a long name and 1.3x text',
