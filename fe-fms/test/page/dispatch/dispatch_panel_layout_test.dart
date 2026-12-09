@@ -220,6 +220,39 @@ void main() {
         lessThanOrEqualTo(panel.bottom));
   });
 
+  testWidgets('another job under a scrolled panel starts from the top',
+      (tester) async {
+    // A short screen and 2x text: neither job fits, so the panel scrolls.
+    const screen = Size(360, 480);
+    await _pumpPanel(tester, _ormecoJob(), null, 2, screen);
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -200));
+    await tester.pumpAndSettle();
+    ScrollPosition position() => tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ))
+        .position;
+    expect(position().pixels, greaterThan(0));
+
+    await _pumpPanel(tester, _shortFields(), null, 2, screen, false);
+
+    expect(position().pixels, 0);
+  });
+
+  testWidgets('an opened panel shows everything: nothing is left to scroll',
+      (tester) async {
+    await _pumpPanel(tester);
+    final position = tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ))
+        .position;
+    expect(position.maxScrollExtent, 0);
+    expect(find.text('Navigate'), findsOneWidget);
+  });
+
   // The map frames the route above the height the panel reports. A fresh
   // copy of the job arrives with every 30 s poll.
   testWidgets('a panel the rider dragged down still reports its own height '

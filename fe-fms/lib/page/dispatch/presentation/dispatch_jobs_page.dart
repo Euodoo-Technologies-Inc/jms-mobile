@@ -1218,7 +1218,6 @@ class _StopNumber extends StatelessWidget {
 
 class _FocusedJobPanel extends StatefulWidget {
   const _FocusedJobPanel({
-    super.key,
     required this.job,
     required this.stopNumber,
     required this.etaMeters,
