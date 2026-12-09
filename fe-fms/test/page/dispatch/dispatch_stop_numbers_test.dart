@@ -74,7 +74,7 @@ void main() {
 
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('panel_3')),
+        of: find.byKey(const ValueKey('panel-layer')),
         matching: find.text('3'),
       ),
       findsOneWidget,

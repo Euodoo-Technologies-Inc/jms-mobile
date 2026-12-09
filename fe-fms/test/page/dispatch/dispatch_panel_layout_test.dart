@@ -188,6 +188,38 @@ void main() {
         greaterThan(before));
   });
 
+  // The same panel stays up when the rider goes straight from one job to
+  // another; what it kept for the first job must not carry over.
+  testWidgets('another job under the panel starts with its sections closed',
+      (tester) async {
+    await _pumpPanel(tester, _threeSections());
+    await tester.ensureVisible(find.text('Detail'));
+    await tester.tap(find.text('Detail'));
+    await tester.pumpAndSettle();
+    expect(find.text('Account no'), findsOneWidget);
+
+    await _pumpPanel(
+        tester, _shortFields(), null, 1, const Size(360, 780), false);
+
+    expect(find.text('PEDRO REYES'), findsOneWidget);
+    expect(find.text('Account no'), findsNothing,
+        reason: 'Detail was opened on the other job');
+  });
+
+  testWidgets('another job under a panel the rider dragged down opens to '
+      'show all of it', (tester) async {
+    await _pumpPanel(tester, _threeSections());
+    final peek = (await _dragToPeek(tester)).height;
+
+    await _pumpPanel(
+        tester, _shortFields(), null, 1, const Size(360, 780), false);
+
+    final panel = tester.getRect(find.byType(AnimatedContainer));
+    expect(panel.height, greaterThan(peek));
+    expect(tester.getRect(find.text('Accept job')).bottom,
+        lessThanOrEqualTo(panel.bottom));
+  });
+
   // The map frames the route above the height the panel reports. A fresh
   // copy of the job arrives with every 30 s poll.
   testWidgets('a panel the rider dragged down still reports its own height '

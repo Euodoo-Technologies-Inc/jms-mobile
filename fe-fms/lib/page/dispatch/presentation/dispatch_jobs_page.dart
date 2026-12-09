@@ -827,8 +827,10 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
               position: _panelSlide,
               child: IgnorePointer(
                 ignoring: !isFocused,
+                // One panel for whichever job is focused: going straight
+                // from one job to another resizes it in place. A panel per
+                // job popped in at the cards' height and then jumped.
                 child: _FocusedJobPanel(
-                key: ValueKey('panel_${panelJob.id}'),
                 job: panelJob,
                 stopNumber: dispatchStopNumber(panelJob, jobs),
                 etaMeters: _jobsCtrl.etaMeters.value,
@@ -1463,9 +1465,13 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
     final actionableChanged = !identical(oldJob, newJob) ||
         oldWidget.hasOtherActive != widget.hasOtherActive ||
         oldWidget.isNextInQueue != widget.isNextInQueue;
+    // Another job altogether starts as a newly opened panel does: from the
+    // top, at the height that shows all of it.
+    final otherJob = oldJob.id != newJob.id;
+    if (otherJob && _scroll.hasClients) _scroll.jumpTo(0);
     if (actionableChanged) {
       WidgetsBinding.instance.addPostFrameCallback(
-        (_) => _openToFitContent(keepFracIfDragged: true),
+        (_) => _openToFitContent(keepFracIfDragged: !otherJob),
       );
     }
   }
@@ -1744,8 +1750,9 @@ class _FocusedJobPanelState extends State<_FocusedJobPanel> {
                                 DispatchJobDetailSectionTile(
                                   // By heading, not by position: a flag can
                                   // drop a section, and the next one would
-                                  // take its slot and its open state.
-                                  key: ValueKey(section.heading),
+                                  // take its slot and its open state. By job
+                                  // too: the next job's starts closed.
+                                  key: ValueKey((job.id, section.heading)),
                                   section: section,
                                   onExpansionChanged: _refitAfterSectionToggle,
                                 ),

@@ -76,7 +76,10 @@ void main() {
   }
 
   final carousel = find.byKey(const ValueKey('carousel'));
-  final panel = find.byKey(const ValueKey('panel_1'));
+  final panel = find.descendant(
+    of: find.byKey(const ValueKey('panel-layer')),
+    matching: find.byType(AnimatedContainer),
+  );
 
   /// Whether [layer] sits entirely below the screen's bottom edge.
   bool offScreen(WidgetTester tester, Finder layer) =>
@@ -159,6 +162,46 @@ void main() {
     await settle(tester);
     expect(inPlace(tester, carousel), isTrue);
     expect(panel, findsNothing);
+    await unmountMap(tester);
+  });
+
+  // A pin tapped above an open panel, or the next job selected for the rider.
+  testWidgets('switching straight to another job resizes the panel in place',
+      (tester) async {
+    jobs.lastFetchedAt.value = DateTime.now();
+    jobs.jobs.assignAll([
+      DispatchJob(
+          id: 1, jobName: 'Meter check', status: 0, lat: 13.4, lng: 121.2),
+      DispatchJob(
+          id: 2,
+          jobName: 'Reconnection',
+          status: 0,
+          lat: 13.41,
+          lng: 121.21,
+          scheduledArrival: '2026-10-29T09:30:00',
+          notes: 'Gate is at the back.\nAsk for the caretaker.'),
+    ]);
+    await pumpMap(tester, reduce: false);
+    jobs.selectedJobId.value = 1;
+    await tester.pumpAndSettle();
+    final short = tester.getRect(panel).height;
+
+    jobs.selectedJobId.value = 2;
+    await tester.pump(); // job 2's content, measured after this frame
+    await firstTick(tester);
+    expect(find.text('Reconnection'), findsOneWidget);
+    expect(inPlace(tester, panel), isTrue);
+    expect(tester.getRect(panel).height, short,
+        reason: 'no frame at another height before it starts to grow');
+
+    await tester.pump(const Duration(milliseconds: 150));
+    final midway = tester.getRect(panel).height;
+    await tester.pumpAndSettle();
+    final tall = tester.getRect(panel).height;
+    expect(tall, greaterThan(short));
+    expect(midway, allOf(greaterThan(short), lessThan(tall)),
+        reason: 'it grows, it does not jump');
+    expect(inPlace(tester, panel), isTrue);
     await unmountMap(tester);
   });
 
