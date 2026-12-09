@@ -10,8 +10,8 @@ import '../controller/dispatch_auth_controller.dart';
 import 'dispatch_job_history_page.dart';
 
 const String _kAppName = 'JMS';
-const String _kAppVersion = '2.0';
-const String _kAppBuild = '36';
+const String _kAppVersion = '2.1';
+const String _kAppBuild = '37';
 
 /// Rider-side profile. A branded green header over theme-aware setting
 /// sections — company, job history, appearance (theme picker), sign out.
