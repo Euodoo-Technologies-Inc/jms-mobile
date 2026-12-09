@@ -274,6 +274,11 @@ class DispatchAuthController extends GetxController {
       // force: it was registered permanent — see _ensureJobsController().
       Get.delete<DispatchJobsController>(force: true);
     }
+    // After the controller, which writes these: the next rider's map starts
+    // from the cached list, and it holds this rider's customers and addresses.
+    await prefs.remove(DispatchConstants.prefJobsTodayCache);
+    await prefs.remove(DispatchConstants.prefJobsTodayCachedAt);
+    await prefs.remove(DispatchConstants.prefRouteCache);
   }
 
   Future<String?> _readFcmToken() async {
