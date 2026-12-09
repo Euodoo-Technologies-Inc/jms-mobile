@@ -446,7 +446,13 @@ class _DispatchJobsPageState extends State<DispatchJobsPage>
                   final error = _jobsCtrl.error.value;
                   final showError = _jobsCtrl.isStale.value ||
                       (error != null && _jobsCtrl.jobs.isEmpty);
-                  final locationOff = _locationOff.value;
+                  // Location on, but Android's accuracy dialog declined:
+                  // same banner, since the result is the same.
+                  final locationOff = _locationOff.value ??
+                      (_jobsCtrl.locationPromptDeclined.value
+                          ? 'Location accuracy is off — your position and '
+                              'distances to jobs can\'t show.'
+                          : null);
                   final hasCarousel =
                       _jobsCtrl.jobs.any((j) => !j.isFinished);
                   _panelFracLive.value; // subscribe: the panel edge moves

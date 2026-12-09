@@ -404,8 +404,52 @@ class DispatchJobsController extends GetxController
   /// Android's "turn on location" dialog was declined. Asking for a fresh fix
   /// opens that dialog again every time, and the tracker asks every 10 s, so
   /// from here on only the rider's own ask (recenter) requests one. Not reset
-  /// on resume: the dialog itself pauses and resumes the app.
-  bool locationPromptDeclined = false;
+  /// on resume: the dialog itself pauses and resumes the app. Observable: the
+  /// map says so, since nothing else explains the missing position.
+  final RxBool locationPromptDeclined = false.obs;
+
+  /// A fresh GPS fix, or a [TimeoutException] after [limit]. The limit is
+  /// ours, not the plugin's: the plugin stops listening when its own runs
+  /// out, and the answer to Android's dialog comes when the rider taps, which
+  /// can be later. A decline is noted here whenever it comes, and so is the
+  /// fix that ends one.
+  ///
+  /// One ask at a time: with location accuracy off every ask opens the
+  /// dialog, and two at once (the map's and a GPS ping's, at a cold start)
+  /// put two on screen. A second ask waits for the first, at most that one's
+  /// limit, and then does not ask if the first was declined or the app is
+  /// no longer in front (the dialog is what covers it).
+  Future<Position> freshFix(LocationAccuracy accuracy, Duration limit) async {
+    var waited = false;
+    while (_asking != null) {
+      waited = true;
+      await _asking;
+    }
+    if (waited && locationPromptDeclined.value) {
+      throw const LocationServiceDisabledException();
+    }
+    if (waited && !_isForeground) {
+      throw TimeoutException('The app is not in front', limit);
+    }
+    final ask = Geolocator.getCurrentPosition(
+      locationSettings: LocationSettings(accuracy: accuracy),
+    );
+    ask.then((_) {
+      locationPromptDeclined.value = false;
+    }, onError: (Object e) {
+      if (e is LocationServiceDisabledException) {
+        locationPromptDeclined.value = true;
+      }
+    });
+    final limited = ask.timeout(limit);
+    _asking = limited
+        .then((_) {}, onError: (_) {})
+        .whenComplete(() => _asking = null);
+    return limited;
+  }
+
+  /// Settles when the ask in flight is answered or its limit runs out.
+  Future<void>? _asking;
 
   /// One-shot rider fix. Deliberately *not* a position-stream subscription —
   /// every emission would invalidate the map widget's ValueKey and tear down
@@ -439,19 +483,14 @@ class DispatchJobsController extends GetxController
         }
       }
       // After a decline only the rider's own ask (recenter) tries again.
-      if (!locationPromptDeclined || (force && !silent)) {
-        final fresh = await Geolocator.getCurrentPosition(
-          locationSettings: const LocationSettings(
-            accuracy: LocationAccuracy.medium,
-            timeLimit: Duration(seconds: 6),
-          ),
+      if (!locationPromptDeclined.value || (force && !silent)) {
+        final fresh = await freshFix(
+          LocationAccuracy.medium,
+          const Duration(seconds: 6),
         );
-        locationPromptDeclined = false;
         riderPos.value = GeoPoint(fresh.latitude, fresh.longitude);
         _updateHeading(fresh);
       }
-    } on LocationServiceDisabledException {
-      locationPromptDeclined = true;
     } catch (_) {
       // Permission / timeout — leave whatever we already had.
     } finally {
